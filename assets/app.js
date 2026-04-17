@@ -1697,7 +1697,7 @@
             expectedRenewalValue: 2200,
             lastVisit: today(),
             adherence: "中",
-            intentScore: customerForm.status === "寰呯画璐?" ? 72 : 60,
+            intentScore: customerForm.status === "待续费" ? 72 : 60,
             summary: customerForm.summary || "客户已建档，待补充首次正式跟进。",
             memberMessage: "",
             teamPlan: "",
@@ -1713,7 +1713,7 @@
             createPendingTask({
               customerId: newCustomerId,
               title: "补充首次跟进",
-              type: "棣栬鎬荤粨",
+              type: "首访总结",
               dueDate: today(),
               priority: "medium",
               assignedRole: "operations",
