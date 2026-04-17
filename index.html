@@ -1,0 +1,23 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rehab SCRM</title>
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <div id="app"></div>
+  <script>
+    window.__REHAB_BOOT_ROUTE__ = "dashboard";
+    window.__REHAB_SHOW_BOOT_ERROR__ = function (message) {
+      var app = document.getElementById("app");
+      if (!app) return;
+      app.innerHTML = '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:32px;background:#0b1323;color:#f4f7fb;font-family:Segoe UI,Microsoft YaHei,sans-serif;"><div style="width:min(560px,100%);padding:28px 30px;border-radius:24px;background:linear-gradient(180deg,#17233c 0%,#0f172a 100%);border:1px solid rgba(120,149,197,.26);box-shadow:0 24px 80px rgba(0,0,0,.35);"><div style="font-size:28px;font-weight:800;margin-bottom:12px;">Page cannot start</div><div style="font-size:15px;line-height:1.8;color:rgba(244,247,251,.78);">' + message + '</div></div></div>';
+    };
+  </script>
+  <script src="assets/vue.global.prod.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
+
