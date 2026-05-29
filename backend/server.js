@@ -1,450 +1,278 @@
 const http = require("http");
-const fs = require("fs");
-const path = require("path");
-const crypto = require("crypto");
+const { log } = require("./lib/logger");
+const { createRouter, sendJson, readJson, bearerToken } = require("./lib/router");
+const store = require("./lib/store");
+const auth = require("./lib/auth");
+const { validateLogin, validateSync, validatePatch } = require("./lib/validators");
 
 const PORT = Number(process.env.PORT || 3030);
 const HOST = process.env.HOST || "127.0.0.1";
-const DATA_DIR = path.join(__dirname, "data");
-const DATA_FILE = path.join(DATA_DIR, "workspace.json");
 
-const sessions = new Map();
+const router = createRouter();
 
-function ensureDir() {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
+function sanitizeUser(user) {
+  if (!user) return null;
+  return { id: user.id, account: user.account, name: user.name, title: user.title, role: user.role };
 }
 
-function today() {
-  return new Date().toISOString().slice(0, 10);
+function sanitizeWorkspace(ws) {
+  const copy = JSON.parse(JSON.stringify(ws));
+  copy.users = (copy.users || []).map(sanitizeUser);
+  return copy;
 }
 
-function addDays(seed, amount) {
-  const date = seed ? new Date(seed + "T00:00:00") : new Date();
-  date.setDate(date.getDate() + amount);
-  return date.toISOString().slice(0, 10);
-}
-
-function deepClone(value) {
-  return JSON.parse(JSON.stringify(value));
-}
-
-function defaultPermissions() {
+function summary(ws) {
   return {
-    owner: ["analytics.view", "customers.view_all", "tasks.view_all", "permissions.manage", "ai.manage", "sync.manage", "settings.view"],
-    operations: ["customer_pool.manage", "tasks.execute", "outreach.manage", "risk.manage", "ai.generate", "settings.view"],
-    therapist: ["therapy.schedule", "followup.record", "rehab.feedback", "plan.manage", "customer_detail.view", "settings.view"],
+    workspaceCode: ws.workspaceCode,
+    customerCount: (ws.customers || []).length,
+    taskCount: (ws.tasks || []).length,
+    activityCount: (ws.activities || []).length,
+    userCount: (ws.users || []).length,
+    lastSavedAt: ws.meta?.lastSavedAt || "",
   };
 }
 
-function seedWorkspace() {
-  const todayValue = today();
-  return {
-    workspaceCode: "rehab-jingan-001",
-    meta: {
-      clinicName: "愈康康复门店管理系统",
-      branchName: "静安旗舰门店",
-      servicePhone: "400-820-2026",
-      address: "上海市静安区康复路 18 号",
-      lastSavedAt: "",
-    },
-    ai: {
-      enabled: false,
-      baseUrl: "https://api.openai.com/v1",
-      model: "",
-      apiKey: "",
-      temperature: 0.4,
-      lastCheckedAt: "",
-    },
-    permissions: defaultPermissions(),
-    users: [
-      {
-        id: "user-owner-1",
-        account: "boss",
-        password: "boss123456",
-        name: "吴总",
-        title: "门店老板",
-        role: "owner",
-      },
-      {
-        id: "user-ops-1",
-        account: "ops",
-        password: "ops123456",
-        name: "陈运营",
-        title: "运营主管",
-        role: "operations",
-      },
-      {
-        id: "user-therapist-1",
-        account: "therapist",
-        password: "therapist123",
-        name: "李治疗师",
-        title: "首席治疗师",
-        role: "therapist",
-      },
-    ],
-    customers: [
-      {
-        id: "customer-101",
-        name: "林小雅",
-        gender: "女",
-        age: 29,
-        phone: "13822314567",
-        source: "门店转介绍",
-        stage: "巩固期",
-        status: "待续费",
-        riskLevel: 3,
-        issue: "肩颈紧张，右侧肩胛稳定不足",
-        goal: "稳定改善肩颈不适，减少高压工作周反复发作",
-        tags: ["肩颈", "白领", "久坐"],
-        operationsOwnerId: "user-ops-1",
-        therapistId: "user-therapist-1",
-        packageValue: 9800,
-        expectedRenewalValue: 4200,
-        lastVisit: addDays(todayValue, -2),
-        adherence: "中",
-        intentScore: 84,
-        summary: "症状下降明显，已进入巩固窗口，适合推进续费。",
-        memberMessage: "这两周肩颈紧张已经稳定很多，接下来重点是把变化维持住，避免忙起来后再次反复。",
-        teamPlan: "先确认改善，再提醒高压周风险，最后推进巩固续费。",
-        ai: { insight: "", memberMessage: "", teamPlan: "", updatedAt: "" },
-        followups: [
-          {
-            id: "followup-101-1",
-            date: addDays(todayValue, -2),
-            type: "训练复盘",
-            summary: "肩胛代偿下降，胸椎活动度提升。",
-            progress: "抬手更顺，按压痛下降。",
-            attention: "连续久坐 4 小时后仍会发紧。",
-            feeling: "这周下班后没有以前那么僵。",
-            plan: "发送阶段总结，并锁定 8 次巩固方案。",
-          },
-        ],
-      },
-      {
-        id: "customer-102",
-        name: "周先生",
-        gender: "男",
-        age: 34,
-        phone: "13987124518",
-        source: "大众点评",
-        stage: "改善期",
-        status: "待跟进",
-        riskLevel: 4,
-        issue: "腰背酸胀，出差导致训练节奏中断",
-        goal: "恢复站立耐受，重建到店频率",
-        tags: ["腰背", "出差多", "执行波动"],
-        operationsOwnerId: "user-ops-1",
-        therapistId: "user-therapist-1",
-        packageValue: 7600,
-        expectedRenewalValue: 0,
-        lastVisit: addDays(todayValue, -6),
-        adherence: "低",
-        intentScore: 58,
-        summary: "效果正在出现，但最近一周节奏中断，已经接近流失边缘。",
-        memberMessage: "你现在最关键的不是加大训练，而是先把频率稳住，节奏一旦拉回来，改善会明显很多。",
-        teamPlan: "先确认出差结束时间，再补排两次固定档期。",
-        ai: { insight: "", memberMessage: "", teamPlan: "", updatedAt: "" },
-        followups: [
-          {
-            id: "followup-102-1",
-            date: addDays(todayValue, -6),
-            type: "训练复盘",
-            summary: "站立后的腰背酸胀下降。",
-            progress: "动作完成度提升。",
-            attention: "家庭训练断续，最近加班后未完成拉伸。",
-            feeling: "一忙起来就很难按计划练。",
-            plan: "本周优先恢复到店节奏。",
-          },
-        ],
-      },
-    ],
-    tasks: [
-      {
-        id: "task-101",
-        customerId: "customer-101",
-        title: "推进巩固续费",
-        type: "续费沟通",
-        dueDate: todayValue,
-        priority: "high",
-        status: "open",
-        assignedRole: "operations",
-        assignedUserId: "user-ops-1",
-        note: "发送阶段总结后，确认 8 次巩固方案。",
-        createdAt: addDays(todayValue, -1),
-        completedAt: "",
-      },
-      {
-        id: "task-102",
-        customerId: "customer-102",
-        title: "恢复到店排期",
-        type: "回访排期",
-        dueDate: addDays(todayValue, -1),
-        priority: "critical",
-        status: "open",
-        assignedRole: "operations",
-        assignedUserId: "user-ops-1",
-        note: "优先确认出差结束时间，把训练节奏拉回每周两次。",
-        createdAt: addDays(todayValue, -3),
-        completedAt: "",
-      },
-    ],
-    activities: [
-      {
-        id: "activity-1",
-        date: todayValue,
-        type: "阶段反馈已发送",
-        customerId: "customer-101",
-        actor: "陈运营",
-        content: "已完成本周总结，准备进入续费沟通。",
-      },
-    ],
-  };
-}
-
-function loadWorkspace() {
-  ensureDir();
-  if (!fs.existsSync(DATA_FILE)) {
-    const initial = seedWorkspace();
-    fs.writeFileSync(DATA_FILE, JSON.stringify(initial, null, 2), "utf-8");
-    return initial;
-  }
-  return JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
-}
-
-function saveWorkspace(workspace) {
-  ensureDir();
-  fs.writeFileSync(DATA_FILE, JSON.stringify(workspace, null, 2), "utf-8");
-}
-
-function sendJson(res, statusCode, payload) {
-  res.writeHead(statusCode, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,OPTIONS",
-  });
-  res.end(JSON.stringify(payload));
-}
-
-function readJson(req) {
-  return new Promise(function (resolve, reject) {
-    let body = "";
-    req.on("data", function (chunk) {
-      body += chunk;
-      if (body.length > 1024 * 1024 * 3) {
-        reject(new Error("payload_too_large"));
-      }
-    });
-    req.on("end", function () {
-      if (!body) {
-        resolve({});
-        return;
-      }
-      try {
-        resolve(JSON.parse(body));
-      } catch (error) {
-        reject(error);
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
-function bearerToken(req) {
-  const raw = req.headers.authorization || "";
-  return raw.startsWith("Bearer ") ? raw.slice(7) : "";
-}
-
-function requireSession(req, res) {
-  const token = bearerToken(req);
-  const session = sessions.get(token);
-  if (!token || !session) {
-    sendJson(res, 401, { error: "unauthorized" });
+function requireAuth(ctx) {
+  const token = bearerToken(ctx.req);
+  const session = auth.getSession(token);
+  if (!session) {
+    sendJson(ctx.res, 401, { error: "unauthorized", message: "未登录或会话已过期" }, ctx.req);
     return null;
   }
   return session;
 }
 
-function sanitizeUser(user) {
-  if (!user) return null;
-  return {
-    id: user.id,
-    account: user.account,
-    password: user.password,
-    name: user.name,
-    title: user.title,
-    role: user.role,
-  };
-}
+function today() { return new Date().toISOString().slice(0, 10); }
 
-function sanitizeWorkspace(workspace) {
-  const next = deepClone(workspace);
-  next.users = Array.isArray(next.users)
-    ? next.users.map(function (user) {
-        return sanitizeUser(user);
-      })
-    : [];
-  return next;
-}
+// ─── Health ───
+router.add("GET", "/health", (ctx) => {
+  const ws = store.get();
+  sendJson(ctx.res, 200, { ok: true, service: "rehab-scrm-backend", workspaceCode: ws.workspaceCode, summary: summary(ws), timestamp: new Date().toISOString() }, ctx.req);
+});
 
-function workspaceSummary(workspace) {
-  return {
-    workspaceCode: workspace.workspaceCode,
-    customerCount: Array.isArray(workspace.customers) ? workspace.customers.length : 0,
-    taskCount: Array.isArray(workspace.tasks) ? workspace.tasks.length : 0,
-    activityCount: Array.isArray(workspace.activities) ? workspace.activities.length : 0,
-    userCount: Array.isArray(workspace.users) ? workspace.users.length : 0,
-    lastSavedAt: workspace.meta && workspace.meta.lastSavedAt ? workspace.meta.lastSavedAt : "",
-  };
-}
+// ─── Auth ───
+router.add("POST", "/auth/login", async (ctx) => {
+  const body = await readJson(ctx.req);
+  const err = validateLogin(body);
+  if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
 
-function buildWorkspaceFromIncoming(current, incoming) {
-  return {
+  if (!auth.checkRateLimit(ctx.ip)) {
+    return sendJson(ctx.res, 429, { error: "rate_limited", message: "登录尝试过于频繁，请稍后再试" }, ctx.req);
+  }
+
+  const ws = store.get();
+  if (body.workspaceCode && body.workspaceCode !== ws.workspaceCode) {
+    return sendJson(ctx.res, 404, { error: "workspace_not_found", message: "门店编码不匹配" }, ctx.req);
+  }
+
+  const user = (ws.users || []).find(u => u.account === body.account);
+  if (!user) return sendJson(ctx.res, 401, { error: "invalid_credentials", message: "账号或密码错误" }, ctx.req);
+
+  const valid = await auth.verifyPassword(body.password, user.password);
+  if (!valid) return sendJson(ctx.res, 401, { error: "invalid_credentials", message: "账号或密码错误" }, ctx.req);
+
+  const token = auth.createSession(user.id, ws.workspaceCode);
+  sendJson(ctx.res, 200, { token, user: sanitizeUser(user), workspace: sanitizeWorkspace(ws), summary: summary(ws) }, ctx.req);
+});
+
+router.add("GET", "/auth/session", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const ws = store.get();
+  const user = (ws.users || []).find(u => u.id === session.userId);
+  if (!user) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+  sendJson(ctx.res, 200, { ok: true, user: sanitizeUser(user), summary: summary(ws), createdAt: session.createdAt }, ctx.req);
+});
+
+router.add("POST", "/auth/logout", (ctx) => {
+  auth.deleteSession(bearerToken(ctx.req));
+  sendJson(ctx.res, 200, { ok: true }, ctx.req);
+});
+
+router.add("POST", "/auth/verify-password", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const body = await readJson(ctx.req);
+  const ws = store.get();
+  const user = (ws.users || []).find(u => u.id === session.userId);
+  if (!user) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+  const valid = await auth.verifyPassword(String(body.password || ""), user.password);
+  sendJson(ctx.res, 200, { ok: valid }, ctx.req);
+});
+
+// ─── Workspace (full sync, backward-compatible) ───
+router.add("GET", "/workspace", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const ws = store.get();
+  sendJson(ctx.res, 200, { workspace: sanitizeWorkspace(ws), summary: summary(ws) }, ctx.req);
+});
+
+router.add("POST", "/workspace/sync", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const body = await readJson(ctx.req);
+  const err = validateSync(body);
+  if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
+
+  store.snapshot();
+  const current = store.get();
+  const incoming = body.workspace;
+  const next = {
     workspaceCode: current.workspaceCode,
     meta: incoming.meta || current.meta,
     ai: incoming.ai || current.ai,
-    permissions: incoming.permissions || current.permissions || defaultPermissions(),
+    permissions: incoming.permissions || current.permissions,
     users: Array.isArray(incoming.users) ? incoming.users : current.users,
     customers: Array.isArray(incoming.customers) ? incoming.customers : current.customers,
     tasks: Array.isArray(incoming.tasks) ? incoming.tasks : current.tasks,
     activities: Array.isArray(incoming.activities) ? incoming.activities : current.activities,
   };
-}
-
-function currentUserForSession(session, workspace) {
-  return (
-    workspace.users.find(function (user) {
-      return user.id === session.userId;
-    }) || null
-  );
-}
-
-async function handler(req, res) {
-  if (req.method === "OPTIONS") {
-    sendJson(res, 200, { ok: true });
-    return;
-  }
-
-  const url = new URL(req.url, "http://" + req.headers.host);
-
-  if (req.method === "GET" && url.pathname === "/health") {
-    const workspace = loadWorkspace();
-    sendJson(res, 200, {
-      ok: true,
-      service: "rehab-scrm-backend",
-      workspaceCode: workspace.workspaceCode,
-      summary: workspaceSummary(workspace),
-      timestamp: new Date().toISOString(),
-    });
-    return;
-  }
-
-  if (req.method === "POST" && url.pathname === "/auth/login") {
-    try {
-      const body = await readJson(req);
-      const workspace = loadWorkspace();
-      if (body.workspaceCode && body.workspaceCode !== workspace.workspaceCode) {
-        sendJson(res, 404, { error: "workspace_not_found" });
-        return;
-      }
-      const user = workspace.users.find(function (item) {
-        return item.account === body.account && item.password === body.password;
-      });
-      if (!user) {
-        sendJson(res, 401, { error: "invalid_credentials" });
-        return;
-      }
-      const token = crypto.randomBytes(24).toString("hex");
-      sessions.set(token, {
-        userId: user.id,
-        workspaceCode: workspace.workspaceCode,
-        createdAt: new Date().toISOString(),
-      });
-      sendJson(res, 200, {
-        token: token,
-        user: sanitizeUser(user),
-        workspace: sanitizeWorkspace(workspace),
-        summary: workspaceSummary(workspace),
-      });
-    } catch (error) {
-      sendJson(res, 400, { error: "bad_request", detail: String(error.message || error) });
-    }
-    return;
-  }
-
-  if (req.method === "GET" && url.pathname === "/auth/session") {
-    const session = requireSession(req, res);
-    if (!session) return;
-    const workspace = loadWorkspace();
-    const user = currentUserForSession(session, workspace);
-    if (!user) {
-      sendJson(res, 404, { error: "user_not_found" });
-      return;
-    }
-    sendJson(res, 200, {
-      ok: true,
-      user: sanitizeUser(user),
-      summary: workspaceSummary(workspace),
-      createdAt: session.createdAt,
-    });
-    return;
-  }
-
-  if (req.method === "POST" && url.pathname === "/auth/logout") {
-    const token = bearerToken(req);
-    if (token) sessions.delete(token);
-    sendJson(res, 200, { ok: true });
-    return;
-  }
-
-  if (req.method === "GET" && url.pathname === "/workspace") {
-    const session = requireSession(req, res);
-    if (!session) return;
-    const workspace = loadWorkspace();
-    sendJson(res, 200, {
-      workspace: sanitizeWorkspace(workspace),
-      summary: workspaceSummary(workspace),
-    });
-    return;
-  }
-
-  if (req.method === "POST" && url.pathname === "/workspace/sync") {
-    const session = requireSession(req, res);
-    if (!session) return;
-    try {
-      const body = await readJson(req);
-      const current = loadWorkspace();
-      const incoming = body && body.workspace ? body.workspace : null;
-      if (!incoming) {
-        sendJson(res, 400, { error: "missing_workspace" });
-        return;
-      }
-      const next = buildWorkspaceFromIncoming(current, incoming);
-      saveWorkspace(next);
-      sendJson(res, 200, {
-        ok: true,
-        workspace: sanitizeWorkspace(next),
-        summary: workspaceSummary(next),
-        syncedAt: new Date().toISOString(),
-      });
-    } catch (error) {
-      sendJson(res, 400, { error: "bad_request", detail: String(error.message || error) });
-    }
-    return;
-  }
-
-  sendJson(res, 404, { error: "not_found" });
-}
-
-const server = http.createServer(function (req, res) {
-  handler(req, res).catch(function (error) {
-    console.error(error);
-    sendJson(res, 500, { error: "server_error", detail: String(error.message || error) });
-  });
+  await auth.ensureHashedPasswords(next.users);
+  store.set(next);
+  store.trimActivities();
+  sendJson(ctx.res, 200, { ok: true, workspace: sanitizeWorkspace(store.get()), summary: summary(store.get()), syncedAt: new Date().toISOString() }, ctx.req);
 });
 
-server.listen(PORT, HOST, function () {
-  console.log("rehab-scrm-backend running at http://" + HOST + ":" + PORT);
+// ─── Snapshots ───
+router.add("GET", "/workspace/snapshots", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  sendJson(ctx.res, 200, { snapshots: store.listSnapshots() }, ctx.req);
+});
+
+router.add("POST", "/workspace/restore/:id", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const data = store.restoreSnapshot(ctx.params.id);
+  if (!data) return sendJson(ctx.res, 404, { error: "not_found", message: "快照不存在" }, ctx.req);
+  sendJson(ctx.res, 200, { ok: true, workspace: sanitizeWorkspace(data), summary: summary(data) }, ctx.req);
+});
+
+// ─── Paginated endpoints ───
+function paginate(list, page, pageSize) {
+  const p = Math.max(1, Number(page) || 1);
+  const ps = Math.min(100, Math.max(1, Number(pageSize) || 20));
+  const start = (p - 1) * ps;
+  return { items: list.slice(start, start + ps), total: list.length, page: p, pageSize: ps };
+}
+
+router.add("GET", "/customers", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const ws = store.get();
+  let list = ws.customers || [];
+  const q = ctx.url.searchParams;
+  const search = (q.get("search") || "").toLowerCase();
+  const stage = q.get("stage");
+  const status = q.get("status");
+  if (search) list = list.filter(c => c.name.toLowerCase().includes(search) || (c.phone || "").includes(search));
+  if (stage) list = list.filter(c => c.stage === stage);
+  if (status) list = list.filter(c => c.status === status);
+  sendJson(ctx.res, 200, paginate(list, q.get("page"), q.get("pageSize")), ctx.req);
+});
+
+router.add("GET", "/tasks", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const ws = store.get();
+  let list = ws.tasks || [];
+  const q = ctx.url.searchParams;
+  const filter = q.get("filter");
+  const todayStr = today();
+  if (filter === "today") list = list.filter(t => t.status === "open" && t.dueDate === todayStr);
+  else if (filter === "overdue") list = list.filter(t => t.status === "open" && t.dueDate < todayStr);
+  else if (filter === "done") list = list.filter(t => t.status === "done");
+  else if (filter === "open") list = list.filter(t => t.status === "open");
+  sendJson(ctx.res, 200, paginate(list, q.get("page"), q.get("pageSize")), ctx.req);
+});
+
+router.add("GET", "/activities", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const ws = store.get();
+  sendJson(ctx.res, 200, paginate(ws.activities || [], ctx.url.searchParams.get("page"), ctx.url.searchParams.get("pageSize")), ctx.req);
+});
+
+// ─── PATCH endpoints ───
+router.add("PATCH", "/customers/:id", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const body = await readJson(ctx.req);
+  const err = validatePatch(body);
+  if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
+  const ws = store.get();
+  const customer = (ws.customers || []).find(c => c.id === ctx.params.id);
+  if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
+  Object.assign(customer, body, { id: customer.id });
+  store.set(ws);
+  sendJson(ctx.res, 200, { ok: true, customer }, ctx.req);
+});
+
+router.add("PATCH", "/tasks/:id", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const body = await readJson(ctx.req);
+  const err = validatePatch(body);
+  if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
+  const ws = store.get();
+  const task = (ws.tasks || []).find(t => t.id === ctx.params.id);
+  if (!task) return sendJson(ctx.res, 404, { error: "not_found", message: "任务不存在" }, ctx.req);
+  Object.assign(task, body, { id: task.id });
+  store.set(ws);
+  sendJson(ctx.res, 200, { ok: true, task }, ctx.req);
+});
+
+router.add("PATCH", "/workspace/meta", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const body = await readJson(ctx.req);
+  const ws = store.get();
+  ws.meta = { ...ws.meta, ...body };
+  store.set(ws);
+  sendJson(ctx.res, 200, { ok: true, meta: ws.meta }, ctx.req);
+});
+
+router.add("PATCH", "/workspace/ai", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const body = await readJson(ctx.req);
+  const ws = store.get();
+  ws.ai = { ...ws.ai, ...body };
+  store.set(ws);
+  sendJson(ctx.res, 200, { ok: true, ai: ws.ai }, ctx.req);
+});
+
+// ─── Startup ───
+async function boot() {
+  store.load();
+  const ws = store.get();
+  const migrated = await auth.migratePasswords(ws.users || []);
+  if (migrated) {
+    store.set(ws);
+    store.flush();
+    log("info", "Migrated plaintext passwords to bcrypt hashes");
+  }
+
+  const server = http.createServer((req, res) => {
+    router.handle(req, res);
+  });
+
+  function shutdown() {
+    log("info", "Shutting down...");
+    store.flush();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 5000);
+  }
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+
+  server.listen(PORT, HOST, () => {
+    log("info", `rehab-scrm-backend running at http://${HOST}:${PORT}`);
+  });
+}
+
+boot().catch(err => {
+  log("error", `Boot failed: ${err.message}`);
+  process.exit(1);
 });

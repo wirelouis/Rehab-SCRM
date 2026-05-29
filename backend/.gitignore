@@ -1,0 +1,4 @@
+node_modules
+data/snapshots/
+activities-archive-*.json
+*.tmp
