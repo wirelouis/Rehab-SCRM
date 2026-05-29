@@ -147,7 +147,7 @@ test("核心流程：登录 → 新建客户 → 加跟进 → 完成任务", as
   await expect(page.getByText("E2E 客户")).toBeVisible();
 
   // 3. 进详情 + 加跟进
-  await page.getByRole("row", { name: /E2E 客户/ }).click();
+  await page.getByRole("link", { name: /E2E 客户/ }).click();
   await expect(page).toHaveURL(/#\/customers\//);
   await expect(page.getByRole("heading", { name: "E2E 客户", level: 2 })).toBeVisible();
 
