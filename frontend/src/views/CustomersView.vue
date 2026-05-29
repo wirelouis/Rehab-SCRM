@@ -1,0 +1,285 @@
+<script setup lang="ts">
+import { computed, ref, reactive } from "vue";
+import { useRouter } from "vue-router";
+import { Search, Plus } from "lucide-vue-next";
+import { useWorkspaceStore } from "@/stores/workspace";
+import { useUIStore } from "@/stores/ui";
+import { stageOptions, statusOptions, statusTone, riskTone, riskLabel, type Stage, type Status } from "@/lib/seeds";
+import { formatDate, today } from "@/composables/useDates";
+import MetricCard from "@/components/common/MetricCard.vue";
+import Pill from "@/components/common/Pill.vue";
+import EmptyState from "@/components/common/EmptyState.vue";
+import Card from "@/components/ui/Card.vue";
+import Button from "@/components/ui/Button.vue";
+import Input from "@/components/ui/Input.vue";
+import Select from "@/components/ui/Select.vue";
+import Label from "@/components/ui/Label.vue";
+import Textarea from "@/components/ui/Textarea.vue";
+import Sheet from "@/components/ui/Sheet.vue";
+
+const router = useRouter();
+const workspace = useWorkspaceStore();
+const ui = useUIStore();
+
+const search = ref("");
+const stageFilter = ref<string>("all");
+const statusFilter = ref<string>("all");
+
+const filtered = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  return workspace.customers.filter((c) => {
+    if (stageFilter.value !== "all" && c.stage !== stageFilter.value) return false;
+    if (statusFilter.value !== "all" && c.status !== statusFilter.value) return false;
+    if (!q) return true;
+    return (
+      c.name.toLowerCase().includes(q) ||
+      c.phone.toLowerCase().includes(q) ||
+      c.tags.some((t) => t.toLowerCase().includes(q)) ||
+      c.issue.toLowerCase().includes(q)
+    );
+  });
+});
+
+const stageSelectOptions = computed(() => [
+  { value: "all", label: "全部阶段" },
+  ...stageOptions.map((s) => ({ value: s, label: s })),
+]);
+const statusSelectOptions = computed(() => [
+  { value: "all", label: "全部状态" },
+  ...statusOptions.map((s) => ({ value: s, label: s })),
+]);
+
+const monthStart = computed(() => today().slice(0, 7));
+const newThisMonth = computed(() =>
+  workspace.customers.filter((c) => (c.lastVisit || "").startsWith(monthStart.value)).length
+);
+
+// new customer drawer
+const drawerOpen = ref(false);
+const form = reactive({
+  name: "",
+  gender: "女",
+  age: 30,
+  phone: "",
+  source: "门店转介绍",
+  stage: "初诊建档" as Stage,
+  status: "待跟进" as Status,
+  riskLevel: 2,
+  issue: "",
+  goal: "",
+  tags: "",
+});
+
+function resetForm() {
+  Object.assign(form, {
+    name: "",
+    gender: "女",
+    age: 30,
+    phone: "",
+    source: "门店转介绍",
+    stage: "初诊建档" as Stage,
+    status: "待跟进" as Status,
+    riskLevel: 2,
+    issue: "",
+    goal: "",
+    tags: "",
+  });
+}
+
+function openNew() {
+  resetForm();
+  drawerOpen.value = true;
+}
+
+function submitNew() {
+  if (!form.name.trim()) {
+    ui.flash("请填写客户姓名", "danger");
+    return;
+  }
+  const tags = form.tags
+    .split(/[,，\s]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  workspace.addCustomer({
+    name: form.name.trim(),
+    gender: form.gender,
+    age: Number(form.age) || 0,
+    phone: form.phone.trim(),
+    source: form.source,
+    stage: form.stage,
+    status: form.status,
+    riskLevel: Number(form.riskLevel) || 1,
+    issue: form.issue.trim(),
+    goal: form.goal.trim(),
+    tags,
+    operationsOwnerId: "",
+    therapistId: "",
+    packageValue: 0,
+    expectedRenewalValue: 0,
+    lastVisit: today(),
+    adherence: "中",
+    intentScore: 60,
+    summary: "",
+    memberMessage: "",
+    teamPlan: "",
+  });
+  drawerOpen.value = false;
+  ui.flash("客户已创建", "success");
+}
+
+function gotoDetail(id: string) {
+  router.push({ name: "customer-detail", params: { id } });
+}
+</script>
+
+<template>
+  <div class="space-y-6">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold tracking-tight">客户管理</h1>
+        <p class="mt-1 text-xs text-muted-foreground">维护客户档案、阶段、风险与跟进节奏</p>
+      </div>
+      <Button variant="brand" @click="openNew">
+        <Plus class="h-4 w-4" />
+        新建客户
+      </Button>
+    </div>
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <MetricCard label="客户总数" :value="workspace.customers.length" tone="brand" hint="活跃在册客户" />
+      <MetricCard label="高风险" :value="workspace.highRiskCustomers.length" tone="danger" hint="风险等级 4 及以上" />
+      <MetricCard label="待续费" :value="workspace.renewalCustomers.length" tone="warn" hint="处于续费窗口" />
+      <MetricCard label="本月新增" :value="newThisMonth" tone="ok" hint="按最近访问估算" />
+    </div>
+
+    <Card class="p-4">
+      <div class="grid gap-3 md:grid-cols-[1fr_180px_180px]">
+        <div class="relative">
+          <Search class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input v-model="search" placeholder="搜索姓名、电话、标签、症状..." class="pl-9" />
+        </div>
+        <Select v-model="stageFilter" :options="stageSelectOptions" />
+        <Select v-model="statusFilter" :options="statusSelectOptions" />
+      </div>
+    </Card>
+
+    <Card class="overflow-hidden p-0">
+      <div v-if="filtered.length === 0" class="p-8">
+        <EmptyState title="没有匹配的客户" description="试试调整搜索条件或清空筛选项。" />
+      </div>
+      <div v-else class="overflow-x-auto">
+        <table class="w-full min-w-[720px] text-sm">
+        <thead class="bg-muted/40 text-left">
+          <tr class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            <th class="px-4 py-3">客户</th>
+            <th class="px-4 py-3">阶段</th>
+            <th class="px-4 py-3">状态</th>
+            <th class="px-4 py-3">风险</th>
+            <th class="px-4 py-3">标签</th>
+            <th class="px-4 py-3">最近访问</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="c in filtered"
+            :key="c.id"
+            class="cursor-pointer border-t border-border transition-colors hover:bg-muted/40"
+            @click="gotoDetail(c.id)"
+          >
+            <td class="px-4 py-3 align-top">
+              <div class="font-medium">{{ c.name }}</div>
+              <div class="mt-0.5 text-xs text-muted-foreground">{{ c.gender }} · {{ c.age }}岁 · {{ c.phone }}</div>
+            </td>
+            <td class="px-4 py-3 align-top">
+              <Pill tone="info">{{ c.stage }}</Pill>
+            </td>
+            <td class="px-4 py-3 align-top">
+              <Pill :tone="statusTone(c.status) as any">{{ c.status }}</Pill>
+            </td>
+            <td class="px-4 py-3 align-top">
+              <Pill :tone="riskTone(c.riskLevel)">{{ riskLabel(c.riskLevel) }}</Pill>
+            </td>
+            <td class="px-4 py-3 align-top">
+              <div class="flex flex-wrap gap-1">
+                <span
+                  v-for="t in c.tags.slice(0, 3)"
+                  :key="t"
+                  class="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                >{{ t }}</span>
+                <span v-if="c.tags.length > 3" class="text-[11px] text-muted-foreground">+{{ c.tags.length - 3 }}</span>
+              </div>
+            </td>
+            <td class="px-4 py-3 align-top text-xs text-muted-foreground">{{ formatDate(c.lastVisit) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+    </Card>
+
+    <Sheet v-model:open="drawerOpen" title="新建客户" description="填写客户基本信息">
+      <div class="space-y-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-1.5">
+            <Label>姓名</Label>
+            <Input v-model="form.name" placeholder="客户姓名" />
+          </div>
+          <div class="space-y-1.5">
+            <Label>电话</Label>
+            <Input v-model="form.phone" placeholder="手机号" />
+          </div>
+          <div class="space-y-1.5">
+            <Label>性别</Label>
+            <Select v-model="form.gender" :options="[{ value: '女', label: '女' }, { value: '男', label: '男' }]" />
+          </div>
+          <div class="space-y-1.5">
+            <Label>年龄</Label>
+            <Input v-model="form.age" type="number" placeholder="年龄" />
+          </div>
+          <div class="space-y-1.5">
+            <Label>来源</Label>
+            <Input v-model="form.source" placeholder="来源渠道" />
+          </div>
+          <div class="space-y-1.5">
+            <Label>风险等级</Label>
+            <Select
+              v-model="form.riskLevel"
+              :options="[
+                { value: 1, label: '1 · 稳定' },
+                { value: 2, label: '2 · 关注' },
+                { value: 3, label: '3 · 中风险' },
+                { value: 4, label: '4 · 高风险' },
+                { value: 5, label: '5 · 紧急' },
+              ]"
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label>阶段</Label>
+            <Select v-model="form.stage" :options="stageOptions.map((s) => ({ value: s, label: s }))" />
+          </div>
+          <div class="space-y-1.5">
+            <Label>状态</Label>
+            <Select v-model="form.status" :options="statusOptions.map((s) => ({ value: s, label: s }))" />
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <Label>主要症状/问题</Label>
+          <Textarea v-model="form.issue" placeholder="描述客户的主要症状或主诉" />
+        </div>
+        <div class="space-y-1.5">
+          <Label>康复目标</Label>
+          <Textarea v-model="form.goal" placeholder="客户期望达到的康复目标" />
+        </div>
+        <div class="space-y-1.5">
+          <Label>标签</Label>
+          <Input v-model="form.tags" placeholder="用逗号或空格分隔，如：肩颈,白领,久坐" />
+        </div>
+      </div>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <Button variant="ghost" @click="drawerOpen = false">取消</Button>
+          <Button variant="brand" @click="submitNew">创建客户</Button>
+        </div>
+      </template>
+    </Sheet>
+  </div>
+</template>

@@ -1,0 +1,41 @@
+import { computed } from "vue";
+import { useAuthStore } from "@/stores/auth";
+import { useWorkspaceStore } from "@/stores/workspace";
+
+export function usePermissions() {
+  const auth = useAuthStore();
+  const workspace = useWorkspaceStore();
+
+  const myPermissions = computed<string[]>(() => {
+    if (!auth.role) return [];
+    const list = workspace.permissions[auth.role];
+    return Array.isArray(list) ? list : [];
+  });
+
+  function can(permissionId: string) {
+    return myPermissions.value.includes(permissionId);
+  }
+
+  const isOwner = computed(() => auth.role === "owner");
+  // 用户管理：owner 可管全部账号；其他角色只能改自己的密码
+  const canManageUsers = computed(() => can("permissions.manage") || isOwner.value);
+  // 权限矩阵：仅 owner（permissions.manage）可编辑
+  const canManagePermissions = computed(() => can("permissions.manage"));
+  // AI 配置编辑
+  const canManageAi = computed(() => can("ai.manage"));
+  // AI 内容生成
+  const canGenerateAi = computed(() => can("ai.generate") || can("ai.manage"));
+  // 后端同步管理
+  const canManageSync = computed(() => can("sync.manage") || isOwner.value);
+
+  return {
+    myPermissions,
+    can,
+    isOwner,
+    canManageUsers,
+    canManagePermissions,
+    canManageAi,
+    canGenerateAi,
+    canManageSync,
+  };
+}

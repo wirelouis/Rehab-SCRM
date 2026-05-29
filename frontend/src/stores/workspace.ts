@@ -1,0 +1,519 @@
+import { defineStore } from "pinia";
+import { ref, computed, watch } from "vue";
+import { STORAGE_KEY, defaultRolePermissions, roleMeta, type Role, type Stage, type Status } from "@/lib/seeds";
+import { addDays, today, now, daysUntil } from "@/composables/useDates";
+import { deepClone, makeId } from "@/lib/utils";
+import * as workspaceApi from "@/api/workspace";
+import { NoBackendError } from "@/api/client";
+
+export interface Followup {
+  id: string;
+  date: string;
+  type: string;
+  summary: string;
+  progress: string;
+  attention: string;
+  feeling: string;
+  plan: string;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  gender: string;
+  age: number;
+  phone: string;
+  source: string;
+  stage: Stage;
+  status: Status;
+  riskLevel: number;
+  issue: string;
+  goal: string;
+  tags: string[];
+  operationsOwnerId: string;
+  therapistId: string;
+  packageValue: number;
+  expectedRenewalValue: number;
+  lastVisit: string;
+  adherence: string;
+  intentScore: number;
+  summary: string;
+  memberMessage: string;
+  teamPlan: string;
+  ai?: { insight: string; memberMessage: string; teamPlan: string; updatedAt: string };
+  followups: Followup[];
+}
+
+export interface Task {
+  id: string;
+  customerId: string;
+  title: string;
+  type: string;
+  dueDate: string;
+  priority: "critical" | "high" | "medium" | "low";
+  status: "open" | "done";
+  assignedRole: Role;
+  assignedUserId: string;
+  note: string;
+  createdAt: string;
+  completedAt: string;
+  nextStep?: string;
+  reason?: string;
+}
+
+export interface Activity {
+  id: string;
+  date: string;
+  type: string;
+  customerId: string;
+  actor: string;
+  content: string;
+}
+
+export interface WorkspaceUser {
+  id: string;
+  account: string;
+  password?: string;
+  name: string;
+  title: string;
+  role: Role;
+}
+
+export interface WorkspaceData {
+  meta: {
+    clinicName: string;
+    branchName: string;
+    servicePhone: string;
+    address: string;
+    lastSavedAt: string;
+  };
+  sync: {
+    mode: "local" | "remote";
+    apiBase: string;
+    workspaceCode: string;
+    backendConnected: boolean;
+    lastSyncedAt: string;
+  };
+  ai: {
+    enabled: boolean;
+    baseUrl: string;
+    model: string;
+    apiKey: string;
+    temperature: number;
+    lastCheckedAt: string;
+  };
+  permissions: Record<Role, string[]>;
+  users: WorkspaceUser[];
+  customers: Customer[];
+  tasks: Task[];
+  activities: Activity[];
+}
+
+function buildDefault(): WorkspaceData {
+  return {
+    meta: {
+      clinicName: "愈康康复门店管理系统",
+      branchName: "静安旗舰门店",
+      servicePhone: "400-820-2026",
+      address: "上海市静安区康复路 18 号",
+      lastSavedAt: "",
+    },
+    sync: {
+      mode: "local",
+      apiBase: "http://127.0.0.1:3030",
+      workspaceCode: "rehab-jingan-001",
+      backendConnected: false,
+      lastSyncedAt: "",
+    },
+    ai: {
+      enabled: false,
+      baseUrl: "https://api.openai.com/v1",
+      model: "",
+      apiKey: "",
+      temperature: 0.4,
+      lastCheckedAt: "",
+    },
+    permissions: {
+      owner: [...defaultRolePermissions.owner],
+      operations: [...defaultRolePermissions.operations],
+      therapist: [...defaultRolePermissions.therapist],
+    },
+    users: [],
+    customers: [],
+    tasks: [],
+    activities: [],
+  };
+}
+
+function priorityRank(priority: Task["priority"]): number {
+  const map = { critical: 0, high: 1, medium: 2, low: 3 };
+  return map[priority] ?? 4;
+}
+
+function compareTasks(left: Task, right: Task): number {
+  const dl = new Date(left.dueDate + "T00:00:00").getTime();
+  const dr = new Date(right.dueDate + "T00:00:00").getTime();
+  if (dl !== dr) return dl - dr;
+  return priorityRank(left.priority) - priorityRank(right.priority);
+}
+
+function nextTaskSeed(task: Task, customer: Customer | undefined): Partial<Task> | null {
+  if (!customer) return null;
+  if (task.type === "回访排期") {
+    return {
+      customerId: customer.id,
+      title: "完成回访复盘",
+      type: "训练复盘",
+      dueDate: addDays(today(), 3),
+      priority: "medium",
+      assignedRole: "therapist",
+      note: "回访后整理本周训练复盘。",
+    };
+  }
+  if (task.type === "续费沟通") {
+    return {
+      customerId: customer.id,
+      title: "确认续费方案",
+      type: "续费跟进",
+      dueDate: addDays(today(), 2),
+      priority: "high",
+      assignedRole: "operations",
+      note: "确认续费方案并安排签约。",
+    };
+  }
+  return null;
+}
+
+export const useWorkspaceStore = defineStore("workspace", () => {
+  const data = ref<WorkspaceData>(buildDefault());
+
+  function load() {
+    try {
+      const cached = localStorage.getItem(STORAGE_KEY);
+      if (!cached) return;
+      const parsed = JSON.parse(cached);
+      data.value = { ...buildDefault(), ...parsed };
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data.value));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  watch(data, persist, { deep: true });
+
+  // --- getters
+  const customers = computed(() => data.value.customers);
+  const tasks = computed(() => data.value.tasks);
+  const activities = computed(() => data.value.activities);
+  const users = computed(() => data.value.users);
+  const sync = computed(() => data.value.sync);
+  const meta = computed(() => data.value.meta);
+  const permissions = computed(() => data.value.permissions);
+
+  const customerById = (id: string) => data.value.customers.find((c) => c.id === id);
+  const userById = (id: string) => data.value.users.find((u) => u.id === id);
+
+  const openTasks = computed(() => data.value.tasks.filter((t) => t.status === "open").slice().sort(compareTasks));
+  const overdueTasks = computed(() =>
+    openTasks.value.filter((t) => new Date(t.dueDate + "T00:00:00").getTime() < new Date(today() + "T00:00:00").getTime())
+  );
+  const todayTasks = computed(() => openTasks.value.filter((t) => t.dueDate === today()));
+  const highRiskCustomers = computed(() => data.value.customers.filter((c) => c.riskLevel >= 4));
+  const renewalCustomers = computed(() => data.value.customers.filter((c) => c.status === "待续费"));
+
+  const stageDistribution = computed(() => {
+    const map: Record<string, number> = {};
+    data.value.customers.forEach((c) => {
+      map[c.stage] = (map[c.stage] || 0) + 1;
+    });
+    return map;
+  });
+
+  // --- actions
+  function setSyncBase(apiBase: string, workspaceCode?: string) {
+    data.value.sync.apiBase = apiBase;
+    if (workspaceCode) data.value.sync.workspaceCode = workspaceCode;
+  }
+
+  function replaceAll(next: WorkspaceData) {
+    data.value = { ...buildDefault(), ...next, sync: { ...data.value.sync, ...next.sync } };
+  }
+
+  function addCustomer(customer: Omit<Customer, "id" | "followups" | "ai">) {
+    const next: Customer = {
+      ...customer,
+      id: makeId("customer"),
+      followups: [],
+      ai: { insight: "", memberMessage: "", teamPlan: "", updatedAt: "" },
+    };
+    data.value.customers.unshift(next);
+    data.value.activities.unshift({
+      id: makeId("activity"),
+      date: today(),
+      type: "新建客户",
+      customerId: next.id,
+      actor: "系统",
+      content: `新建客户：${next.name}`,
+    });
+    return next;
+  }
+
+  function addFollowup(customerId: string, followup: Omit<Followup, "id">, actorName: string) {
+    const customer = customerById(customerId);
+    if (!customer) return;
+    const entry: Followup = { ...followup, id: makeId("followup") };
+    customer.followups.unshift(entry);
+    customer.lastVisit = followup.date;
+    data.value.activities.unshift({
+      id: makeId("activity"),
+      date: followup.date,
+      type: followup.type || "跟进记录",
+      customerId,
+      actor: actorName,
+      content: followup.summary || "新增跟进记录",
+    });
+  }
+
+  function completeTask(taskId: string, actorName: string) {
+    const task = data.value.tasks.find((t) => t.id === taskId);
+    if (!task) return;
+    task.status = "done";
+    task.completedAt = now();
+    const customer = customerById(task.customerId);
+    data.value.activities.unshift({
+      id: makeId("activity"),
+      date: today(),
+      type: "任务完成",
+      customerId: task.customerId,
+      actor: actorName,
+      content: `完成任务：${task.title}`,
+    });
+    const seed = nextTaskSeed(task, customer);
+    if (seed) {
+      data.value.tasks.unshift({
+        id: makeId("task"),
+        customerId: seed.customerId ?? task.customerId,
+        title: seed.title ?? "后续跟进",
+        type: seed.type ?? "跟进",
+        dueDate: seed.dueDate ?? addDays(today(), 1),
+        priority: (seed.priority as Task["priority"]) ?? "medium",
+        status: "open",
+        assignedRole: seed.assignedRole ?? task.assignedRole,
+        assignedUserId: seed.assignedUserId ?? task.assignedUserId,
+        note: seed.note ?? "",
+        createdAt: now(),
+        completedAt: "",
+      });
+    }
+  }
+
+  function snoozeTask(taskId: string, amount: number, actorName: string) {
+    const task = data.value.tasks.find((t) => t.id === taskId);
+    if (!task || task.status === "done") return;
+    const base = daysUntil(task.dueDate) < 0 ? today() : task.dueDate;
+    task.dueDate = addDays(base, amount || 1);
+    data.value.activities.unshift({
+      id: makeId("activity"),
+      date: today(),
+      type: "任务顺延",
+      customerId: task.customerId,
+      actor: actorName,
+      content: `已将「${task.title}」顺延到 ${task.dueDate}`,
+    });
+  }
+
+  function completeTasks(taskIds: string[], actorName: string) {
+    taskIds.forEach((id) => completeTask(id, actorName));
+  }
+
+  function snoozeTasks(taskIds: string[], amount: number, actorName: string) {
+    taskIds.forEach((id) => snoozeTask(id, amount, actorName));
+  }
+
+  // --- 用户管理
+  function addUser(input: { name: string; account: string; password: string; role: Role }): {
+    ok: boolean;
+    error?: string;
+    user?: WorkspaceUser;
+  } {
+    const name = input.name.trim();
+    const account = input.account.trim();
+    const password = input.password.trim();
+    if (!name || !account || !password) return { ok: false, error: "请完整填写姓名、账号和密码" };
+    if (password.length < 6) return { ok: false, error: "密码长度至少 6 位" };
+    if (data.value.users.some((u) => u.account === account)) {
+      return { ok: false, error: "该账号已存在，请更换后再试" };
+    }
+    const role: Role = roleMeta[input.role] ? input.role : "operations";
+    const user: WorkspaceUser = {
+      id: makeId("user"),
+      account,
+      password,
+      name,
+      title: roleMeta[role].label,
+      role,
+    };
+    data.value.users.unshift(user);
+    void syncIfRemote();
+    return { ok: true, user };
+  }
+
+  function removeUser(userId: string, currentUserId: string): { ok: boolean; error?: string } {
+    if (userId === currentUserId) return { ok: false, error: "不能删除当前登录账号" };
+    const index = data.value.users.findIndex((u) => u.id === userId);
+    if (index < 0) return { ok: false, error: "未找到该用户" };
+    data.value.users.splice(index, 1);
+    void syncIfRemote();
+    return { ok: true };
+  }
+
+  function updateUserPassword(
+    userId: string,
+    nextPassword: string,
+    opts: { requireCurrent?: boolean; currentPassword?: string } = {}
+  ): { ok: boolean; error?: string } {
+    const target = data.value.users.find((u) => u.id === userId);
+    if (!target) return { ok: false, error: "未找到目标账号" };
+    const next = nextPassword.trim();
+    if (!next) return { ok: false, error: "请填写新密码" };
+    if (next.length < 6) return { ok: false, error: "密码长度至少 6 位" };
+    if (opts.requireCurrent && String(opts.currentPassword || "") !== String(target.password || "")) {
+      return { ok: false, error: "当前密码不正确" };
+    }
+    target.password = next;
+    void syncIfRemote();
+    return { ok: true };
+  }
+
+  // --- 权限编辑
+  function toggleRolePermission(role: Role, permissionId: string) {
+    const list = data.value.permissions[role] || [];
+    const index = list.indexOf(permissionId);
+    if (index >= 0) list.splice(index, 1);
+    else list.push(permissionId);
+    data.value.permissions[role] = [...list];
+    void syncIfRemote();
+  }
+
+  function resetRolePermissions(role: Role) {
+    data.value.permissions[role] = [...defaultRolePermissions[role]];
+    void syncIfRemote();
+  }
+
+  function roleHasPermission(role: Role, permissionId: string) {
+    return (data.value.permissions[role] || []).includes(permissionId);
+  }
+
+  // --- AI
+  function markAiChecked() {
+    data.value.ai.lastCheckedAt = now();
+    void syncIfRemote();
+  }
+
+  // --- 数据管理
+  function exportSnapshot(): string {
+    return JSON.stringify(data.value, null, 2);
+  }
+
+  function importSnapshot(json: string): { ok: boolean; error?: string } {
+    try {
+      const parsed = JSON.parse(json);
+      if (!parsed || typeof parsed !== "object") return { ok: false, error: "文件内容不是有效的 JSON 对象" };
+      // 保留当前 sync 连接配置，避免导入后断连
+      const keepSync = { ...data.value.sync };
+      data.value = { ...buildDefault(), ...parsed, sync: { ...keepSync, ...(parsed.sync || {}) } };
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "解析失败，请确认文件格式正确" };
+    }
+  }
+
+  function resetToSeed() {
+    const keepSync = { ...data.value.sync };
+    data.value = { ...buildDefault(), sync: keepSync };
+  }
+
+  // --- 同步辅助：仅在已连后端时静默推送
+  async function syncIfRemote() {
+    if (!data.value.sync.backendConnected) return;
+    try {
+      await pushToBackend();
+    } catch {
+      /* 静默失败，用户可在设置页手动重试 */
+    }
+  }
+
+  async function pullFromBackend() {
+    try {
+      const remote = await workspaceApi.getWorkspace();
+      replaceAll(remote);
+      data.value.sync.backendConnected = true;
+      data.value.sync.lastSyncedAt = now();
+      return true;
+    } catch (error) {
+      if (error instanceof NoBackendError) return false;
+      throw error;
+    }
+  }
+
+  async function pushToBackend() {
+    try {
+      const payload = deepClone(data.value);
+      await workspaceApi.syncWorkspace(payload);
+      data.value.sync.lastSyncedAt = now();
+      data.value.sync.backendConnected = true;
+      return true;
+    } catch (error) {
+      if (error instanceof NoBackendError) return false;
+      throw error;
+    }
+  }
+
+  return {
+    data,
+    customers,
+    tasks,
+    activities,
+    users,
+    sync,
+    meta,
+    permissions,
+    customerById,
+    userById,
+    openTasks,
+    overdueTasks,
+    todayTasks,
+    highRiskCustomers,
+    renewalCustomers,
+    stageDistribution,
+    load,
+    setSyncBase,
+    replaceAll,
+    addCustomer,
+    addFollowup,
+    completeTask,
+    snoozeTask,
+    completeTasks,
+    snoozeTasks,
+    addUser,
+    removeUser,
+    updateUserPassword,
+    toggleRolePermission,
+    resetRolePermissions,
+    roleHasPermission,
+    markAiChecked,
+    exportSnapshot,
+    importSnapshot,
+    resetToSeed,
+    syncIfRemote,
+    pullFromBackend,
+    pushToBackend,
+  };
+});

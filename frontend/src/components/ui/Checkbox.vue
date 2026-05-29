@@ -1,0 +1,32 @@
+<script setup lang="ts">
+import { Check } from "lucide-vue-next";
+import { cn } from "@/lib/utils";
+
+const props = withDefaults(
+  defineProps<{ modelValue?: boolean; disabled?: boolean; class?: string }>(),
+  { modelValue: false, disabled: false }
+);
+const emit = defineEmits<{ (e: "update:modelValue", value: boolean): void }>();
+
+function toggle() {
+  if (props.disabled) return;
+  emit("update:modelValue", !props.modelValue);
+}
+</script>
+
+<template>
+  <button
+    type="button"
+    role="checkbox"
+    :aria-checked="modelValue"
+    :disabled="disabled"
+    :class="cn(
+      'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50',
+      modelValue ? 'border-brand bg-brand text-white' : 'border-input bg-background',
+      props.class
+    )"
+    @click="toggle"
+  >
+    <Check v-if="modelValue" class="h-3 w-3" stroke-width="3" />
+  </button>
+</template>
