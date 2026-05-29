@@ -1,0 +1,82 @@
+services:
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    expose:
+      - "80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - rehab-net
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    expose:
+      - "3030"
+    environment:
+      - NODE_ENV=production
+      - HOST=0.0.0.0
+      - PORT=3030
+      - LOG_LEVEL=info
+      - LOG_TO_FILE=1
+    volumes:
+      - ./data/workspace:/app/data
+      - ./data/logs:/app/data/logs
+      - ./data/snapshots:/app/data/snapshots
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3030/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+    networks:
+      - rehab-net
+
+  caddy:
+    image: caddy:2.8-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - frontend
+    restart: unless-stopped
+    networks:
+      - rehab-net
+
+  backup:
+    image: alpine:3.20
+    volumes:
+      - ./data:/source:ro
+      - ./data/backups:/backups
+    entrypoint: >
+      /bin/sh -c "
+        apk add --no-cache tar gzip findutils &&
+        while true; do
+          ts=$$(date +%Y%m%d-%H%M%S);
+          tar -czf /backups/rehab-scrm-$$ts.tar.gz -C /source workspace snapshots;
+          find /backups -type f -name 'rehab-scrm-*.tar.gz' -mtime +7 -delete;
+          sleep 86400;
+        done
+      "
+    restart: unless-stopped
+    networks:
+      - rehab-net
+
+volumes:
+  caddy-data:
+  caddy-config:
+
+networks:
+  rehab-net:
+    driver: bridge

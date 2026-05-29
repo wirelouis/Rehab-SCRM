@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+.env
+.env.local
+
+# Husky internals (the hooks themselves are tracked)
+.husky/_/
+
+# Claude Code local config
+.claude/

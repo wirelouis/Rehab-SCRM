@@ -1,0 +1,51 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      dev-tooling:
+        patterns:
+          - prettier
+          - husky
+          - lint-staged
+  - package-ecosystem: npm
+    directory: "/frontend"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    groups:
+      vue-stack:
+        patterns:
+          - vue
+          - vue-*
+          - "@vue/*"
+          - vite
+          - "@vitejs/*"
+          - vue-tsc
+      eslint-stack:
+        patterns:
+          - eslint
+          - "@eslint/*"
+          - eslint-*
+          - typescript-eslint
+      test-stack:
+        patterns:
+          - vitest
+          - "@vitest/*"
+          - "@playwright/*"
+          - happy-dom
+  - package-ecosystem: npm
+    directory: "/backend"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly

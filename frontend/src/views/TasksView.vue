@@ -6,7 +6,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { useUIStore } from "@/stores/ui";
 import { priorityTone } from "@/lib/seeds";
-import { formatDate, dueLabel, today, daysUntil } from "@/composables/useDates";
+import { formatDate, dueLabel, daysUntil } from "@/composables/useDates";
 import Card from "@/components/ui/Card.vue";
 import Button from "@/components/ui/Button.vue";
 import Checkbox from "@/components/ui/Checkbox.vue";
@@ -65,13 +65,17 @@ const visibleTasks = computed(() => {
       return workspace.openTasks;
     case "done":
       return workspace.tasks.filter((t) => t.status === "done").slice(0, 30);
+    default:
+      return workspace.openTasks;
   }
 });
 
 // --- 多选 / 批量操作
 const selected = ref<string[]>([]);
 const selectableIds = computed(() => visibleTasks.value.filter((t) => t.status === "open").map((t) => t.id));
-const allSelected = computed(() => selectableIds.value.length > 0 && selected.value.length === selectableIds.value.length);
+const allSelected = computed(
+  () => selectableIds.value.length > 0 && selected.value.length === selectableIds.value.length
+);
 
 watch(filter, () => {
   selected.value = [];
@@ -139,12 +143,14 @@ function gotoCustomer(id: string) {
         v-for="f in filters"
         :key="f.key"
         type="button"
-        :class="cn(
-          'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
-          filter === f.key
-            ? 'border-brand bg-brand-soft text-brand'
-            : 'border-border bg-card text-muted-foreground hover:bg-muted'
-        )"
+        :class="
+          cn(
+            'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+            filter === f.key
+              ? 'border-brand bg-brand-soft text-brand'
+              : 'border-border bg-card text-muted-foreground hover:bg-muted'
+          )
+        "
         @click="filter = f.key"
       >
         {{ f.label }}
@@ -180,24 +186,27 @@ function gotoCustomer(id: string) {
             <CalendarClock class="h-3.5 w-3.5" /> 顺延 1 天
           </Button>
           <Button size="sm" variant="outline" @click="bulkSnooze(7)">顺延 7 天</Button>
-          <Button size="sm" variant="ghost" @click="clearSelection">
-            <X class="h-3.5 w-3.5" /> 取消
-          </Button>
+          <Button size="sm" variant="ghost" @click="clearSelection"> <X class="h-3.5 w-3.5" /> 取消 </Button>
         </div>
       </div>
     </Transition>
 
-    <EmptyState v-if="visibleTasks.length === 0" :title="filter === 'done' ? '还没有完成的任务' : '当前筛选下没有任务'" />
+    <EmptyState
+      v-if="visibleTasks.length === 0"
+      :title="filter === 'done' ? '还没有完成的任务' : '当前筛选下没有任务'"
+    />
 
     <div v-else class="grid gap-4 md:grid-cols-2">
       <Card
         v-for="task in visibleTasks"
         :key="task.id"
-        :class="cn(
-          'p-5 transition-shadow',
-          task.id === focusId && 'ring-2 ring-brand ring-offset-2 ring-offset-background',
-          isSelected(task.id) && 'ring-2 ring-brand/40'
-        )"
+        :class="
+          cn(
+            'p-5 transition-shadow',
+            task.id === focusId && 'ring-2 ring-brand ring-offset-2 ring-offset-background',
+            isSelected(task.id) && 'ring-2 ring-brand/40'
+          )
+        "
       >
         <div class="flex items-start justify-between gap-3">
           <div class="flex min-w-0 items-start gap-3">
@@ -225,7 +234,12 @@ function gotoCustomer(id: string) {
             </div>
           </div>
           <div class="shrink-0 text-right">
-            <div class="text-xs font-medium" :class="isOverdue(task.dueDate) && task.status === 'open' ? 'text-[hsl(var(--danger))]' : 'text-foreground'">
+            <div
+              class="text-xs font-medium"
+              :class="
+                isOverdue(task.dueDate) && task.status === 'open' ? 'text-[hsl(var(--danger))]' : 'text-foreground'
+              "
+            >
               {{ dueLabel(task.dueDate) }}
             </div>
             <div class="mt-0.5 text-[11px] text-muted-foreground">{{ formatDate(task.dueDate) }}</div>

@@ -62,25 +62,38 @@ function logout() {
 
 <template>
   <aside
-    :class="cn(
-      'flex h-screen flex-col border-r border-border bg-card',
-      'fixed inset-y-0 left-0 z-50 w-64 transition-transform duration-200',
-      ui.mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full',
-      'lg:sticky lg:top-0 lg:z-auto lg:translate-x-0 lg:transition-[width]',
-      ui.sidebarCollapsed ? 'lg:w-16' : 'lg:w-64'
-    )"
+    :class="
+      cn(
+        'flex h-screen flex-col border-r border-border bg-card',
+        'fixed inset-y-0 left-0 z-50 w-64 transition-transform duration-200',
+        ui.mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full',
+        'lg:sticky lg:top-0 lg:z-auto lg:translate-x-0 lg:transition-[width]',
+        ui.sidebarCollapsed ? 'lg:w-16' : 'lg:w-64'
+      )
+    "
+    role="navigation"
+    aria-label="主导航"
   >
     <div class="flex h-14 items-center justify-between border-b border-border px-3">
       <div v-if="!collapsed" class="flex min-w-0 items-center gap-2">
-        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground font-semibold text-sm">
+        <div
+          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground font-semibold text-sm"
+          aria-hidden="true"
+        >
           R
         </div>
         <div class="min-w-0">
-          <div class="truncate text-sm font-semibold text-foreground">{{ workspace.meta.clinicName.slice(0, 6) || "Rehab" }}</div>
+          <div class="truncate text-sm font-semibold text-foreground">
+            {{ workspace.meta.clinicName.slice(0, 6) || "Rehab" }}
+          </div>
           <div class="truncate text-[11px] text-muted-foreground">{{ workspace.meta.branchName }}</div>
         </div>
       </div>
-      <div v-else class="mx-auto flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-brand-foreground font-semibold text-sm">
+      <div
+        v-else
+        class="mx-auto flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-brand-foreground font-semibold text-sm"
+        aria-hidden="true"
+      >
         R
       </div>
 
@@ -89,17 +102,19 @@ function logout() {
         v-if="!collapsed"
         type="button"
         class="hidden rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground lg:block"
+        :aria-label="'收起侧边栏'"
         @click="ui.toggleSidebar()"
       >
-        <ChevronsLeft class="h-4 w-4" />
+        <ChevronsLeft class="h-4 w-4" aria-hidden="true" />
       </button>
       <!-- 移动：关闭 -->
       <button
         type="button"
         class="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
+        aria-label="关闭侧边栏"
         @click="ui.closeMobileSidebar()"
       >
-        <X class="h-4 w-4" />
+        <X class="h-4 w-4" aria-hidden="true" />
       </button>
     </div>
 
@@ -107,12 +122,13 @@ function logout() {
       v-if="collapsed"
       type="button"
       class="mx-auto my-2 hidden rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground lg:block"
+      aria-label="展开侧边栏"
       @click="ui.toggleSidebar()"
     >
-      <ChevronsRight class="h-4 w-4" />
+      <ChevronsRight class="h-4 w-4" aria-hidden="true" />
     </button>
 
-    <nav class="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
+    <nav class="flex-1 overflow-y-auto px-2 py-3 space-y-0.5" aria-label="功能导航">
       <SidebarItem
         v-for="item in navItems"
         :key="item.name"
@@ -137,7 +153,7 @@ function logout() {
           class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
           @click="logout"
         >
-          <LogOut class="h-3.5 w-3.5" />
+          <LogOut class="h-3.5 w-3.5" aria-hidden="true" />
           退出登录
         </button>
       </div>
@@ -145,10 +161,10 @@ function logout() {
         v-else
         type="button"
         class="mx-auto flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-        :title="'退出登录'"
+        aria-label="退出登录"
         @click="logout"
       >
-        <LogOut class="h-4 w-4" />
+        <LogOut class="h-4 w-4" aria-hidden="true" />
       </button>
     </div>
   </aside>

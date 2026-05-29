@@ -120,7 +120,7 @@ function buildDefault(): WorkspaceData {
     },
     sync: {
       mode: "local",
-      apiBase: "http://127.0.0.1:3030",
+      apiBase: (import.meta.env.VITE_API_BASE || "http://127.0.0.1:3030").trim(),
       workspaceCode: "rehab-jingan-001",
       backendConnected: false,
       lastSyncedAt: "",
@@ -220,9 +220,16 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const customerById = (id: string) => data.value.customers.find((c) => c.id === id);
   const userById = (id: string) => data.value.users.find((u) => u.id === id);
 
-  const openTasks = computed(() => data.value.tasks.filter((t) => t.status === "open").slice().sort(compareTasks));
+  const openTasks = computed(() =>
+    data.value.tasks
+      .filter((t) => t.status === "open")
+      .slice()
+      .sort(compareTasks)
+  );
   const overdueTasks = computed(() =>
-    openTasks.value.filter((t) => new Date(t.dueDate + "T00:00:00").getTime() < new Date(today() + "T00:00:00").getTime())
+    openTasks.value.filter(
+      (t) => new Date(t.dueDate + "T00:00:00").getTime() < new Date(today() + "T00:00:00").getTime()
+    )
   );
   const todayTasks = computed(() => openTasks.value.filter((t) => t.dueDate === today()));
   const highRiskCustomers = computed(() => data.value.customers.filter((c) => c.riskLevel >= 4));

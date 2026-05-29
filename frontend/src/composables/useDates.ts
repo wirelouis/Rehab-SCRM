@@ -1,5 +1,7 @@
 export function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
 }
 
 export function now(): string {
@@ -9,7 +11,8 @@ export function now(): string {
 export function addDays(seed: string | undefined, amount: number): string {
   const date = seed ? new Date(seed + "T00:00:00") : new Date();
   date.setDate(date.getDate() + amount);
-  return date.toISOString().slice(0, 10);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
 }
 
 export function formatDate(value: string | null | undefined): string {

@@ -1,0 +1,55 @@
+{
+  "app": {
+    "name": "愈康康复门店管理系统",
+    "tagline": "康复门店多角色 SCRM 协同台"
+  },
+  "nav": {
+    "dashboard": "工作台",
+    "customers": "客户管理",
+    "detail": "客户档案",
+    "tasks": "任务中心",
+    "analytics": "经营分析",
+    "users": "用户管理",
+    "settings": "系统设置"
+  },
+  "common": {
+    "save": "保存",
+    "cancel": "取消",
+    "delete": "删除",
+    "edit": "编辑",
+    "confirm": "确认",
+    "close": "关闭",
+    "loading": "加载中…",
+    "empty": "暂无数据",
+    "search": "搜索",
+    "all": "全部",
+    "more": "更多",
+    "back": "返回",
+    "retry": "重试",
+    "yes": "是",
+    "no": "否",
+    "operations": "操作"
+  },
+  "auth": {
+    "loginTitle": "登录到愈康康复",
+    "loginSubtitle": "输入账号和密码进入工作台",
+    "account": "账号",
+    "password": "密码",
+    "workspaceCode": "门店编码",
+    "loginButton": "登录",
+    "loggingIn": "登录中…",
+    "logout": "退出登录"
+  },
+  "topbar": {
+    "themeLight": "亮色主题",
+    "themeDark": "深色主题",
+    "themeSystem": "跟随系统",
+    "userMenu": "账户菜单"
+  },
+  "errors": {
+    "boundaryTitle": "页面遇到一点问题",
+    "boundaryDescription": "请稍后再试，或者刷新页面。我们已经记录了该错误。",
+    "networkOffline": "网络未连接，已切换到本地数据",
+    "syncFailed": "同步失败，请稍后重试"
+  }
+}

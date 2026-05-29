@@ -24,7 +24,8 @@ export async function request<T = unknown>(path: string, init: RequestInit = {})
   const workspace = useWorkspaceStore();
   const auth = useAuthStore();
 
-  const base = trimSlash(workspace.sync.apiBase || "");
+  const fallback = (import.meta.env.VITE_API_BASE || "").trim();
+  const base = trimSlash(workspace.sync.apiBase || fallback);
   if (!base) throw new NoBackendError();
 
   const headers = new Headers(init.headers);
@@ -41,9 +42,7 @@ export async function request<T = unknown>(path: string, init: RequestInit = {})
 
   if (!response.ok) {
     const message =
-      (payload && typeof payload === "object" && (payload as any).message) ||
-      response.statusText ||
-      "请求失败";
+      (payload && typeof payload === "object" && (payload as any).message) || response.statusText || "请求失败";
     throw new ApiError(message, response.status);
   }
   return payload as T;

@@ -4,6 +4,8 @@ const { createRouter, sendJson, readJson, bearerToken } = require("./lib/router"
 const store = require("./lib/store");
 const auth = require("./lib/auth");
 const { validateLogin, validateSync, validatePatch } = require("./lib/validators");
+const audit = require("./lib/audit");
+const enc = require("./lib/crypto");
 
 const PORT = Number(process.env.PORT || 3030);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -18,6 +20,9 @@ function sanitizeUser(user) {
 function sanitizeWorkspace(ws) {
   const copy = JSON.parse(JSON.stringify(ws));
   copy.users = (copy.users || []).map(sanitizeUser);
+  if (copy.ai && copy.ai.apiKey) {
+    copy.ai.apiKey = enc.mask(copy.ai.apiKey);
+  }
   return copy;
 }
 
@@ -42,12 +47,41 @@ function requireAuth(ctx) {
   return session;
 }
 
-function today() { return new Date().toISOString().slice(0, 10); }
+function requirePermission(ctx, session, permId) {
+  const ws = store.get();
+  const user = (ws.users || []).find((u) => u.id === session.userId);
+  if (!user) {
+    sendJson(ctx.res, 401, { error: "unauthorized", message: "用户不存在" }, ctx.req);
+    return false;
+  }
+  if (user.role === "owner") return true;
+  const allowed = (ws.permissions?.[user.role] || []).includes(permId);
+  if (!allowed) {
+    sendJson(ctx.res, 403, { error: "forbidden", message: `缺少权限：${permId}` }, ctx.req);
+    return false;
+  }
+  return true;
+}
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
 
 // ─── Health ───
 router.add("GET", "/health", (ctx) => {
   const ws = store.get();
-  sendJson(ctx.res, 200, { ok: true, service: "rehab-scrm-backend", workspaceCode: ws.workspaceCode, summary: summary(ws), timestamp: new Date().toISOString() }, ctx.req);
+  sendJson(
+    ctx.res,
+    200,
+    {
+      ok: true,
+      service: "rehab-scrm-backend",
+      workspaceCode: ws.workspaceCode,
+      summary: summary(ws),
+      timestamp: new Date().toISOString(),
+    },
+    ctx.req
+  );
 });
 
 // ─── Auth ───
@@ -65,23 +99,34 @@ router.add("POST", "/auth/login", async (ctx) => {
     return sendJson(ctx.res, 404, { error: "workspace_not_found", message: "门店编码不匹配" }, ctx.req);
   }
 
-  const user = (ws.users || []).find(u => u.account === body.account);
+  const user = (ws.users || []).find((u) => u.account === body.account);
   if (!user) return sendJson(ctx.res, 401, { error: "invalid_credentials", message: "账号或密码错误" }, ctx.req);
 
   const valid = await auth.verifyPassword(body.password, user.password);
   if (!valid) return sendJson(ctx.res, 401, { error: "invalid_credentials", message: "账号或密码错误" }, ctx.req);
 
   const token = auth.createSession(user.id, ws.workspaceCode);
-  sendJson(ctx.res, 200, { token, user: sanitizeUser(user), workspace: sanitizeWorkspace(ws), summary: summary(ws) }, ctx.req);
+  audit.record({ userId: user.id, action: "login", target: user.account, ip: ctx.ip });
+  sendJson(
+    ctx.res,
+    200,
+    { token, user: sanitizeUser(user), workspace: sanitizeWorkspace(ws), summary: summary(ws) },
+    ctx.req
+  );
 });
 
 router.add("GET", "/auth/session", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
   const ws = store.get();
-  const user = (ws.users || []).find(u => u.id === session.userId);
+  const user = (ws.users || []).find((u) => u.id === session.userId);
   if (!user) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
-  sendJson(ctx.res, 200, { ok: true, user: sanitizeUser(user), summary: summary(ws), createdAt: session.createdAt }, ctx.req);
+  sendJson(
+    ctx.res,
+    200,
+    { ok: true, user: sanitizeUser(user), summary: summary(ws), createdAt: session.createdAt },
+    ctx.req
+  );
 });
 
 router.add("POST", "/auth/logout", (ctx) => {
@@ -94,7 +139,7 @@ router.add("POST", "/auth/verify-password", async (ctx) => {
   if (!session) return;
   const body = await readJson(ctx.req);
   const ws = store.get();
-  const user = (ws.users || []).find(u => u.id === session.userId);
+  const user = (ws.users || []).find((u) => u.id === session.userId);
   if (!user) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
   const valid = await auth.verifyPassword(String(body.password || ""), user.password);
   sendJson(ctx.res, 200, { ok: valid }, ctx.req);
@@ -129,9 +174,23 @@ router.add("POST", "/workspace/sync", async (ctx) => {
     activities: Array.isArray(incoming.activities) ? incoming.activities : current.activities,
   };
   await auth.ensureHashedPasswords(next.users);
+  if (next.ai && next.ai.apiKey && !enc.isEncrypted(next.ai.apiKey)) {
+    next.ai.apiKey = enc.encrypt(next.ai.apiKey);
+  }
   store.set(next);
   store.trimActivities();
-  sendJson(ctx.res, 200, { ok: true, workspace: sanitizeWorkspace(store.get()), summary: summary(store.get()), syncedAt: new Date().toISOString() }, ctx.req);
+  audit.record({ userId: session.userId, action: "workspace.sync", target: current.workspaceCode, ip: ctx.ip });
+  sendJson(
+    ctx.res,
+    200,
+    {
+      ok: true,
+      workspace: sanitizeWorkspace(store.get()),
+      summary: summary(store.get()),
+      syncedAt: new Date().toISOString(),
+    },
+    ctx.req
+  );
 });
 
 // ─── Snapshots ───
@@ -146,6 +205,7 @@ router.add("POST", "/workspace/restore/:id", (ctx) => {
   if (!session) return;
   const data = store.restoreSnapshot(ctx.params.id);
   if (!data) return sendJson(ctx.res, 404, { error: "not_found", message: "快照不存在" }, ctx.req);
+  audit.record({ userId: session.userId, action: "workspace.restore", target: ctx.params.id, ip: ctx.ip });
   sendJson(ctx.res, 200, { ok: true, workspace: sanitizeWorkspace(data), summary: summary(data) }, ctx.req);
 });
 
@@ -166,9 +226,9 @@ router.add("GET", "/customers", (ctx) => {
   const search = (q.get("search") || "").toLowerCase();
   const stage = q.get("stage");
   const status = q.get("status");
-  if (search) list = list.filter(c => c.name.toLowerCase().includes(search) || (c.phone || "").includes(search));
-  if (stage) list = list.filter(c => c.stage === stage);
-  if (status) list = list.filter(c => c.status === status);
+  if (search) list = list.filter((c) => c.name.toLowerCase().includes(search) || (c.phone || "").includes(search));
+  if (stage) list = list.filter((c) => c.stage === stage);
+  if (status) list = list.filter((c) => c.status === status);
   sendJson(ctx.res, 200, paginate(list, q.get("page"), q.get("pageSize")), ctx.req);
 });
 
@@ -180,10 +240,10 @@ router.add("GET", "/tasks", (ctx) => {
   const q = ctx.url.searchParams;
   const filter = q.get("filter");
   const todayStr = today();
-  if (filter === "today") list = list.filter(t => t.status === "open" && t.dueDate === todayStr);
-  else if (filter === "overdue") list = list.filter(t => t.status === "open" && t.dueDate < todayStr);
-  else if (filter === "done") list = list.filter(t => t.status === "done");
-  else if (filter === "open") list = list.filter(t => t.status === "open");
+  if (filter === "today") list = list.filter((t) => t.status === "open" && t.dueDate === todayStr);
+  else if (filter === "overdue") list = list.filter((t) => t.status === "open" && t.dueDate < todayStr);
+  else if (filter === "done") list = list.filter((t) => t.status === "done");
+  else if (filter === "open") list = list.filter((t) => t.status === "open");
   sendJson(ctx.res, 200, paginate(list, q.get("page"), q.get("pageSize")), ctx.req);
 });
 
@@ -191,35 +251,44 @@ router.add("GET", "/activities", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
   const ws = store.get();
-  sendJson(ctx.res, 200, paginate(ws.activities || [], ctx.url.searchParams.get("page"), ctx.url.searchParams.get("pageSize")), ctx.req);
+  sendJson(
+    ctx.res,
+    200,
+    paginate(ws.activities || [], ctx.url.searchParams.get("page"), ctx.url.searchParams.get("pageSize")),
+    ctx.req
+  );
 });
 
 // ─── PATCH endpoints ───
 router.add("PATCH", "/customers/:id", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
+  if (!requirePermission(ctx, session, "customer_pool.manage")) return;
   const body = await readJson(ctx.req);
   const err = validatePatch(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
   const ws = store.get();
-  const customer = (ws.customers || []).find(c => c.id === ctx.params.id);
+  const customer = (ws.customers || []).find((c) => c.id === ctx.params.id);
   if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
   Object.assign(customer, body, { id: customer.id });
   store.set(ws);
+  audit.record({ userId: session.userId, action: "customer.patch", target: ctx.params.id, ip: ctx.ip });
   sendJson(ctx.res, 200, { ok: true, customer }, ctx.req);
 });
 
 router.add("PATCH", "/tasks/:id", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
+  if (!requirePermission(ctx, session, "tasks.execute")) return;
   const body = await readJson(ctx.req);
   const err = validatePatch(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
   const ws = store.get();
-  const task = (ws.tasks || []).find(t => t.id === ctx.params.id);
+  const task = (ws.tasks || []).find((t) => t.id === ctx.params.id);
   if (!task) return sendJson(ctx.res, 404, { error: "not_found", message: "任务不存在" }, ctx.req);
   Object.assign(task, body, { id: task.id });
   store.set(ws);
+  audit.record({ userId: session.userId, action: "task.patch", target: ctx.params.id, ip: ctx.ip });
   sendJson(ctx.res, 200, { ok: true, task }, ctx.req);
 });
 
@@ -236,11 +305,29 @@ router.add("PATCH", "/workspace/meta", async (ctx) => {
 router.add("PATCH", "/workspace/ai", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
+  if (!requirePermission(ctx, session, "ai.manage")) return;
   const body = await readJson(ctx.req);
   const ws = store.get();
+  if (body.apiKey && !enc.isEncrypted(body.apiKey)) {
+    body.apiKey = enc.encrypt(body.apiKey);
+  }
   ws.ai = { ...ws.ai, ...body };
   store.set(ws);
-  sendJson(ctx.res, 200, { ok: true, ai: ws.ai }, ctx.req);
+  audit.record({ userId: session.userId, action: "workspace.ai.patch", ip: ctx.ip });
+  sendJson(ctx.res, 200, { ok: true, ai: { ...ws.ai, apiKey: enc.mask(ws.ai.apiKey) } }, ctx.req);
+});
+
+// ─── Audit (owner only) ───
+router.add("GET", "/audit", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const ws = store.get();
+  const user = (ws.users || []).find((u) => u.id === session.userId);
+  if (!user || user.role !== "owner") {
+    return sendJson(ctx.res, 403, { error: "forbidden", message: "仅门店老板可查看审计日志" }, ctx.req);
+  }
+  const q = ctx.url.searchParams;
+  sendJson(ctx.res, 200, audit.paginate(q.get("page"), q.get("pageSize")), ctx.req);
 });
 
 // ─── Startup ───
@@ -272,7 +359,7 @@ async function boot() {
   });
 }
 
-boot().catch(err => {
+boot().catch((err) => {
   log("error", `Boot failed: ${err.message}`);
   process.exit(1);
 });

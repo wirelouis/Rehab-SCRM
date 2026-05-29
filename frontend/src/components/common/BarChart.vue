@@ -80,10 +80,15 @@ const options = computed<ChartOptions<"bar">>(() => {
     },
   };
 });
+const a11ySummary = computed(() => {
+  const items = props.labels.map((l, i) => `${l}：${props.values[i] ?? 0}${props.unit}`);
+  return items.join("，");
+});
 </script>
 
 <template>
-  <div :style="{ height: height + 'px' }">
+  <div :style="{ height: height + 'px' }" role="img" :aria-label="`柱状图。${a11ySummary}`">
     <Bar :data="chartData" :options="options" />
+    <span class="sr-only">{{ a11ySummary }}</span>
   </div>
 </template>

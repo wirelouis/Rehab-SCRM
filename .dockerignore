@@ -1,0 +1,9 @@
+# Rehab-SCRM Docker Ignore
+node_modules
+dist
+.git
+.github
+*.md
+.env*.local
+data/logs
+data/snapshots

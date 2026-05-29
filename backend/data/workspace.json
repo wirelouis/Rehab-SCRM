@@ -19,7 +19,7 @@
     {
       "id": "user-owner-1",
       "account": "boss",
-      "password": "boss123456",
+      "password": "$2a$10$r8ZN2s2obEyEgUqXcKLG2.elGHz9mwsW8YiKU/KOg/OgUspnZzGsW",
       "name": "吴总",
       "title": "门店老板",
       "role": "owner"
@@ -27,7 +27,7 @@
     {
       "id": "user-ops-1",
       "account": "ops",
-      "password": "ops123456",
+      "password": "$2a$10$hU96g9vymUpXvx0hgKZhU.QKIQoecNNwRDjd8ABn2bLP.CSoDLog.",
       "name": "陈运营",
       "title": "运营主管",
       "role": "operations"
@@ -35,7 +35,7 @@
     {
       "id": "user-therapist-1",
       "account": "therapist",
-      "password": "therapist123",
+      "password": "$2a$10$3q/qvGGDDgYMSFvNpkYhX.4VWpsYW9GZrWhDRsh6T4vv6NIqG0w1O",
       "name": "李治疗师",
       "title": "首席治疗师",
       "role": "therapist"
@@ -54,11 +54,7 @@
       "riskLevel": 3,
       "issue": "肩颈紧张，右侧肩胛稳定不足",
       "goal": "稳定改善肩颈不适，减少高压工作周反复发作",
-      "tags": [
-        "肩颈",
-        "白领",
-        "久坐"
-      ],
+      "tags": ["肩颈", "白领", "久坐"],
       "operationsOwnerId": "user-ops-1",
       "therapistId": "user-therapist-1",
       "packageValue": 9800,
@@ -100,11 +96,7 @@
       "riskLevel": 4,
       "issue": "腰背酸胀，出差导致训练节奏中断",
       "goal": "恢复站立耐受，重建到店频率",
-      "tags": [
-        "腰背",
-        "出差多",
-        "执行波动"
-      ],
+      "tags": ["腰背", "出差多", "执行波动"],
       "operationsOwnerId": "user-ops-1",
       "therapistId": "user-therapist-1",
       "packageValue": 7600,

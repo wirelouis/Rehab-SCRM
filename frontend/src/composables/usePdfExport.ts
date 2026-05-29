@@ -4,11 +4,30 @@
  * 再用 jsPDF 按 A4 宽度铺图、超长自动分页。
  * 两个库都用动态 import，不进主包。
  */
-export async function exportElementToPdf(el: HTMLElement, filename: string): Promise<void> {
-  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-    import("html2canvas"),
-    import("jspdf"),
-  ]);
+
+interface PdfOptions {
+  watermark?: string;
+}
+
+function addWatermark(pdf: InstanceType<typeof import("jspdf").jsPDF>, text: string) {
+  const pageCount = pdf.getNumberOfPages();
+  const pageW = pdf.internal.pageSize.getWidth();
+  const pageH = pdf.internal.pageSize.getHeight();
+  for (let i = 1; i <= pageCount; i++) {
+    pdf.setPage(i);
+    pdf.saveGraphicsState();
+    pdf.setGState(new (pdf as any).GState({ opacity: 0.08 }));
+    pdf.setFontSize(28);
+    pdf.setTextColor(100, 100, 100);
+    const cx = pageW / 2;
+    const cy = pageH / 2;
+    pdf.text(text, cx, cy, { align: "center", angle: 45 });
+    pdf.restoreGraphicsState();
+  }
+}
+
+export async function exportElementToPdf(el: HTMLElement, filename: string, options?: PdfOptions): Promise<void> {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
 
   const canvas = await html2canvas(el, {
     scale: 2,
@@ -32,6 +51,10 @@ export async function exportElementToPdf(el: HTMLElement, filename: string): Pro
     pdf.addPage();
     pdf.addImage(imgData, "PNG", 0, position, pageW, imgH);
     heightLeft -= pageH;
+  }
+
+  if (options?.watermark) {
+    addWatermark(pdf, options.watermark);
   }
 
   pdf.save(filename);

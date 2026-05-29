@@ -4,8 +4,10 @@ import { useRouter } from "vue-router";
 import { Search, Plus } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useUIStore } from "@/stores/ui";
+import { useAuthStore } from "@/stores/auth";
 import { stageOptions, statusOptions, statusTone, riskTone, riskLabel, type Stage, type Status } from "@/lib/seeds";
 import { formatDate, today } from "@/composables/useDates";
+import { sanitizePhone } from "@/lib/utils";
 import MetricCard from "@/components/common/MetricCard.vue";
 import Pill from "@/components/common/Pill.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
@@ -20,6 +22,8 @@ import Sheet from "@/components/ui/Sheet.vue";
 const router = useRouter();
 const workspace = useWorkspaceStore();
 const ui = useUIStore();
+const auth = useAuthStore();
+const maskPhone = computed(() => auth.role !== "owner");
 
 const search = ref("");
 const stageFilter = ref<string>("all");
@@ -50,8 +54,8 @@ const statusSelectOptions = computed(() => [
 ]);
 
 const monthStart = computed(() => today().slice(0, 7));
-const newThisMonth = computed(() =>
-  workspace.customers.filter((c) => (c.lastVisit || "").startsWith(monthStart.value)).length
+const newThisMonth = computed(
+  () => workspace.customers.filter((c) => (c.lastVisit || "").startsWith(monthStart.value)).length
 );
 
 // new customer drawer
@@ -139,7 +143,7 @@ function gotoDetail(id: string) {
         <h1 class="text-2xl font-semibold tracking-tight">客户管理</h1>
         <p class="mt-1 text-xs text-muted-foreground">维护客户档案、阶段、风险与跟进节奏</p>
       </div>
-      <Button variant="brand" @click="openNew">
+      <Button v-permission="'customer_pool.manage'" variant="brand" @click="openNew">
         <Plus class="h-4 w-4" />
         新建客户
       </Button>
@@ -169,50 +173,63 @@ function gotoDetail(id: string) {
       </div>
       <div v-else class="overflow-x-auto">
         <table class="w-full min-w-[720px] text-sm">
-        <thead class="bg-muted/40 text-left">
-          <tr class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            <th class="px-4 py-3">客户</th>
-            <th class="px-4 py-3">阶段</th>
-            <th class="px-4 py-3">状态</th>
-            <th class="px-4 py-3">风险</th>
-            <th class="px-4 py-3">标签</th>
-            <th class="px-4 py-3">最近访问</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="c in filtered"
-            :key="c.id"
-            class="cursor-pointer border-t border-border transition-colors hover:bg-muted/40"
-            @click="gotoDetail(c.id)"
-          >
-            <td class="px-4 py-3 align-top">
-              <div class="font-medium">{{ c.name }}</div>
-              <div class="mt-0.5 text-xs text-muted-foreground">{{ c.gender }} · {{ c.age }}岁 · {{ c.phone }}</div>
-            </td>
-            <td class="px-4 py-3 align-top">
-              <Pill tone="info">{{ c.stage }}</Pill>
-            </td>
-            <td class="px-4 py-3 align-top">
-              <Pill :tone="statusTone(c.status) as any">{{ c.status }}</Pill>
-            </td>
-            <td class="px-4 py-3 align-top">
-              <Pill :tone="riskTone(c.riskLevel)">{{ riskLabel(c.riskLevel) }}</Pill>
-            </td>
-            <td class="px-4 py-3 align-top">
-              <div class="flex flex-wrap gap-1">
-                <span
-                  v-for="t in c.tags.slice(0, 3)"
-                  :key="t"
-                  class="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
-                >{{ t }}</span>
-                <span v-if="c.tags.length > 3" class="text-[11px] text-muted-foreground">+{{ c.tags.length - 3 }}</span>
-              </div>
-            </td>
-            <td class="px-4 py-3 align-top text-xs text-muted-foreground">{{ formatDate(c.lastVisit) }}</td>
-          </tr>
-        </tbody>
-      </table>
+          <caption class="sr-only">
+            客户列表，单击行进入详情
+          </caption>
+          <thead class="bg-muted/40 text-left">
+            <tr class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <th scope="col" class="px-4 py-3">客户</th>
+              <th scope="col" class="px-4 py-3">阶段</th>
+              <th scope="col" class="px-4 py-3">状态</th>
+              <th scope="col" class="px-4 py-3">风险</th>
+              <th scope="col" class="px-4 py-3">标签</th>
+              <th scope="col" class="px-4 py-3">最近访问</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="c in filtered"
+              :key="c.id"
+              class="cursor-pointer border-t border-border transition-colors hover:bg-muted/40 focus-within:bg-muted/60"
+              tabindex="0"
+              role="link"
+              :aria-label="`查看客户 ${c.name} 的档案`"
+              @click="gotoDetail(c.id)"
+              @keydown.enter="gotoDetail(c.id)"
+              @keydown.space.prevent="gotoDetail(c.id)"
+            >
+              <td class="px-4 py-3 align-top">
+                <div class="font-medium">{{ c.name }}</div>
+                <div class="mt-0.5 text-xs text-muted-foreground">
+                  {{ c.gender }} · {{ c.age }}岁 · {{ sanitizePhone(c.phone, maskPhone) }}
+                </div>
+              </td>
+              <td class="px-4 py-3 align-top">
+                <Pill tone="info">{{ c.stage }}</Pill>
+              </td>
+              <td class="px-4 py-3 align-top">
+                <Pill :tone="statusTone(c.status) as any">{{ c.status }}</Pill>
+              </td>
+              <td class="px-4 py-3 align-top">
+                <Pill :tone="riskTone(c.riskLevel)">{{ riskLabel(c.riskLevel) }}</Pill>
+              </td>
+              <td class="px-4 py-3 align-top">
+                <div class="flex flex-wrap gap-1">
+                  <span
+                    v-for="t in c.tags.slice(0, 3)"
+                    :key="t"
+                    class="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                    >{{ t }}</span
+                  >
+                  <span v-if="c.tags.length > 3" class="text-[11px] text-muted-foreground"
+                    >+{{ c.tags.length - 3 }}</span
+                  >
+                </div>
+              </td>
+              <td class="px-4 py-3 align-top text-xs text-muted-foreground">{{ formatDate(c.lastVisit) }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </Card>
 
@@ -229,7 +246,13 @@ function gotoDetail(id: string) {
           </div>
           <div class="space-y-1.5">
             <Label>性别</Label>
-            <Select v-model="form.gender" :options="[{ value: '女', label: '女' }, { value: '男', label: '男' }]" />
+            <Select
+              v-model="form.gender"
+              :options="[
+                { value: '女', label: '女' },
+                { value: '男', label: '男' },
+              ]"
+            />
           </div>
           <div class="space-y-1.5">
             <Label>年龄</Label>

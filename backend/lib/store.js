@@ -17,6 +17,14 @@ function ensureDir(dir) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
+function writeSync(data) {
+  ensureDir(DATA_DIR);
+  const json = JSON.stringify(data, null, 2);
+  const tmp = DATA_FILE + ".tmp";
+  fs.writeFileSync(tmp, json, "utf-8");
+  fs.renameSync(tmp, DATA_FILE);
+}
+
 function load() {
   ensureDir(DATA_DIR);
   if (!fs.existsSync(DATA_FILE)) {
@@ -70,7 +78,10 @@ function flush() {
 }
 
 function flushSync() {
-  if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
   flush();
 }
 
@@ -90,25 +101,31 @@ function snapshot() {
 
 function pruneSnapshots() {
   try {
-    const files = fs.readdirSync(SNAPSHOT_DIR)
-      .filter(f => f.startsWith("workspace-") && f.endsWith(".json"))
+    const files = fs
+      .readdirSync(SNAPSHOT_DIR)
+      .filter((f) => f.startsWith("workspace-") && f.endsWith(".json"))
       .sort();
     while (files.length > MAX_SNAPSHOTS) {
       const oldest = files.shift();
       fs.unlinkSync(path.join(SNAPSHOT_DIR, oldest));
     }
-  } catch { /* ignore */ }
+  } catch {
+    /* ignore */
+  }
 }
 
 function listSnapshots() {
   ensureDir(SNAPSHOT_DIR);
   try {
-    return fs.readdirSync(SNAPSHOT_DIR)
-      .filter(f => f.startsWith("workspace-") && f.endsWith(".json"))
+    return fs
+      .readdirSync(SNAPSHOT_DIR)
+      .filter((f) => f.startsWith("workspace-") && f.endsWith(".json"))
       .sort()
       .reverse()
-      .map(f => ({ id: f.replace(".json", ""), file: f }));
-  } catch { return []; }
+      .map((f) => ({ id: f.replace(".json", ""), file: f }));
+  } catch {
+    return [];
+  }
 }
 
 function restoreSnapshot(id) {
@@ -119,7 +136,9 @@ function restoreSnapshot(id) {
     set(data);
     flushSync();
     return data;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 function trimActivities() {

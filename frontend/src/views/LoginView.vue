@@ -66,7 +66,9 @@ async function submit() {
   <div class="grid w-full max-w-5xl gap-6 lg:grid-cols-[1.2fr_1fr]">
     <div class="hidden flex-col justify-between rounded-2xl border bg-card p-10 lg:flex">
       <div class="flex items-center gap-2">
-        <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-brand text-brand-foreground font-semibold">R</div>
+        <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-brand text-brand-foreground font-semibold">
+          R
+        </div>
         <span class="text-sm font-semibold tracking-tight">Rehab SCRM</span>
       </div>
       <div class="space-y-4">
@@ -105,7 +107,13 @@ async function submit() {
         </div>
         <div class="space-y-1.5">
           <Label for="login-password">密码</Label>
-          <Input id="login-password" v-model="form.password" type="password" placeholder="请输入密码" autocomplete="current-password" />
+          <Input
+            id="login-password"
+            v-model="form.password"
+            type="password"
+            placeholder="请输入密码"
+            autocomplete="current-password"
+          />
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1.5">
@@ -117,8 +125,14 @@ async function submit() {
             <Input id="login-code" v-model="form.workspaceCode" placeholder="workspace code" />
           </div>
         </div>
-        <p v-if="error" class="rounded-lg bg-[hsl(var(--danger))]/10 px-3 py-2 text-xs text-[hsl(var(--danger))]">{{ error }}</p>
-        <Button type="submit" variant="brand" :disabled="submitting" class="w-full">
+        <p
+          v-if="error"
+          role="alert"
+          class="rounded-lg bg-[hsl(var(--danger))]/10 px-3 py-2 text-xs text-[hsl(var(--danger))]"
+        >
+          {{ error }}
+        </p>
+        <Button type="submit" variant="brand" :disabled="submitting" :aria-busy="submitting" class="w-full">
           {{ submitting ? "登录中..." : "登录" }}
         </Button>
       </form>

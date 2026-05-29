@@ -139,7 +139,9 @@ async function exportPdf() {
   try {
     await nextTick();
     if (!pdfRoot.value) throw new Error("printable root missing");
-    await exportElementToPdf(pdfRoot.value, `客户档案-${customer.value.name}-${today()}.pdf`);
+    await exportElementToPdf(pdfRoot.value, `客户档案-${customer.value.name}-${today()}.pdf`, {
+      watermark: `${workspace.meta.clinicName} · ${auth.user?.name || ""} · ${today()}`,
+    });
     ui.flash("PDF 已导出", "success");
   } catch {
     ui.flash("PDF 导出失败，请重试", "danger");
@@ -167,9 +169,7 @@ async function exportPdf() {
         <Button variant="outline" :disabled="exporting" @click="exportPdf">
           <FileDown class="h-4 w-4" /> {{ exporting ? "导出中..." : "导出 PDF" }}
         </Button>
-        <Button variant="brand" @click="openNew">
-          <Plus class="h-4 w-4" /> 新增跟进
-        </Button>
+        <Button variant="brand" @click="openNew"> <Plus class="h-4 w-4" /> 新增跟进 </Button>
       </div>
     </div>
 
@@ -180,8 +180,12 @@ async function exportPdf() {
             <div class="min-w-0">
               <h2 class="text-2xl font-semibold tracking-tight">{{ customer.name }}</h2>
               <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span class="inline-flex items-center gap-1"><User2 class="h-3.5 w-3.5" />{{ customer.gender }} · {{ customer.age }}岁</span>
-                <span class="inline-flex items-center gap-1"><Phone class="h-3.5 w-3.5" />{{ customer.phone || "无电话" }}</span>
+                <span class="inline-flex items-center gap-1"
+                  ><User2 class="h-3.5 w-3.5" />{{ customer.gender }} · {{ customer.age }}岁</span
+                >
+                <span class="inline-flex items-center gap-1"
+                  ><Phone class="h-3.5 w-3.5" />{{ customer.phone || "无电话" }}</span
+                >
                 <span class="inline-flex items-center gap-1"><MapPin class="h-3.5 w-3.5" />{{ customer.source }}</span>
               </div>
             </div>
@@ -201,10 +205,7 @@ async function exportPdf() {
               <div
                 v-for="(s, i) in stageOptions"
                 :key="s"
-                :class="[
-                  'h-1.5 rounded-full',
-                  i <= stageIndex ? 'bg-brand' : 'bg-muted',
-                ]"
+                :class="['h-1.5 rounded-full', i <= stageIndex ? 'bg-brand' : 'bg-muted']"
               />
             </div>
             <div class="grid grid-cols-5 text-[11px] text-muted-foreground">
@@ -240,7 +241,11 @@ async function exportPdf() {
             </div>
           </div>
 
-          <EmptyState v-if="customer.followups.length === 0" title="还没有跟进记录" description="点击右上「新增跟进」开始记录。" />
+          <EmptyState
+            v-if="customer.followups.length === 0"
+            title="还没有跟进记录"
+            description="点击右上「新增跟进」开始记录。"
+          />
           <ol v-else class="space-y-4">
             <li v-for="f in customer.followups" :key="f.id" class="grid grid-cols-[80px_1fr] gap-4">
               <div class="rounded-lg bg-brand-soft px-2.5 py-2 text-center text-xs font-semibold text-brand">
@@ -295,7 +300,8 @@ async function exportPdf() {
               v-for="t in customer.tags"
               :key="t"
               class="rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground"
-            >{{ t }}</span>
+              >{{ t }}</span
+            >
           </div>
         </Card>
 
@@ -312,10 +318,12 @@ async function exportPdf() {
               v-for="tab in aiTabs"
               :key="tab.key"
               type="button"
-              :class="cn(
-                'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                aiTab === tab.key ? 'bg-brand-soft text-brand' : 'text-muted-foreground hover:text-foreground'
-              )"
+              :class="
+                cn(
+                  'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                  aiTab === tab.key ? 'bg-brand-soft text-brand' : 'text-muted-foreground hover:text-foreground'
+                )
+              "
               @click="aiTab = tab.key"
             >
               {{ tab.label }}
@@ -331,14 +339,7 @@ async function exportPdf() {
             还没有生成内容。{{ canGenerateAi ? "点击下方按钮生成。" : "当前账号无生成权限。" }}
           </p>
 
-          <Button
-            v-if="canGenerateAi"
-            variant="brand"
-            size="sm"
-            class="mt-3"
-            :disabled="aiBusy"
-            @click="generate"
-          >
+          <Button v-if="canGenerateAi" variant="brand" size="sm" class="mt-3" :disabled="aiBusy" @click="generate">
             <Sparkles class="h-3.5 w-3.5" />
             {{ aiBusy ? "生成中..." : aiContent ? "重新生成" : "生成" }}
           </Button>
@@ -355,77 +356,98 @@ async function exportPdf() {
           padding: 40px;
           background: #ffffff;
           color: #0f172a;
-          font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+          font-family: &quot;PingFang SC&quot;, &quot;Microsoft YaHei&quot;, sans-serif;
           box-sizing: border-box;
         "
       >
-        <div style="display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0ea5e9; padding-bottom: 16px;">
+        <div
+          style="
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            border-bottom: 2px solid #0ea5e9;
+            padding-bottom: 16px;
+          "
+        >
           <div>
-            <div style="font-size: 20px; font-weight: 700;">{{ workspace.meta.clinicName }}</div>
-            <div style="font-size: 13px; color: #64748b; margin-top: 4px;">客户档案 · {{ workspace.meta.branchName }}</div>
+            <div style="font-size: 20px; font-weight: 700">{{ workspace.meta.clinicName }}</div>
+            <div style="font-size: 13px; color: #64748b; margin-top: 4px">
+              客户档案 · {{ workspace.meta.branchName }}
+            </div>
           </div>
-          <div style="font-size: 12px; color: #64748b;">导出日期：{{ today() }}</div>
+          <div style="font-size: 12px; color: #64748b">导出日期：{{ today() }}</div>
         </div>
 
-        <h1 style="font-size: 26px; font-weight: 800; margin: 24px 0 4px;">{{ customer.name }}</h1>
-        <div style="font-size: 13px; color: #475569;">
+        <h1 style="font-size: 26px; font-weight: 800; margin: 24px 0 4px">{{ customer.name }}</h1>
+        <div style="font-size: 13px; color: #475569">
           {{ customer.gender }} · {{ customer.age }}岁 · {{ customer.phone || "无电话" }} · 来源：{{ customer.source }}
         </div>
 
-        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 20px;">
-          <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px;">
-            <div style="font-size: 11px; color: #64748b;">阶段</div>
-            <div style="font-size: 14px; font-weight: 600; margin-top: 4px;">{{ customer.stage }}</div>
+        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 20px">
+          <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px">
+            <div style="font-size: 11px; color: #64748b">阶段</div>
+            <div style="font-size: 14px; font-weight: 600; margin-top: 4px">{{ customer.stage }}</div>
           </div>
-          <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px;">
-            <div style="font-size: 11px; color: #64748b;">状态</div>
-            <div style="font-size: 14px; font-weight: 600; margin-top: 4px;">{{ customer.status }}</div>
+          <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px">
+            <div style="font-size: 11px; color: #64748b">状态</div>
+            <div style="font-size: 14px; font-weight: 600; margin-top: 4px">{{ customer.status }}</div>
           </div>
-          <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px;">
-            <div style="font-size: 11px; color: #64748b;">风险</div>
-            <div style="font-size: 14px; font-weight: 600; margin-top: 4px;">{{ riskLabel(customer.riskLevel) }}</div>
+          <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px">
+            <div style="font-size: 11px; color: #64748b">风险</div>
+            <div style="font-size: 14px; font-weight: 600; margin-top: 4px">{{ riskLabel(customer.riskLevel) }}</div>
           </div>
-          <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px;">
-            <div style="font-size: 11px; color: #64748b;">阶段推进</div>
-            <div style="font-size: 14px; font-weight: 600; margin-top: 4px;">{{ stageRate(customer.stage) }}%</div>
+          <div style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px">
+            <div style="font-size: 11px; color: #64748b">阶段推进</div>
+            <div style="font-size: 14px; font-weight: 600; margin-top: 4px">{{ stageRate(customer.stage) }}%</div>
           </div>
         </div>
 
-        <div style="margin-top: 24px;">
-          <div style="font-size: 15px; font-weight: 700; margin-bottom: 6px;">主要问题</div>
-          <div style="font-size: 13px; line-height: 1.7; color: #334155;">{{ customer.issue || "未填写" }}</div>
-          <div style="font-size: 15px; font-weight: 700; margin: 16px 0 6px;">康复目标</div>
-          <div style="font-size: 13px; line-height: 1.7; color: #334155;">{{ customer.goal || "未填写" }}</div>
+        <div style="margin-top: 24px">
+          <div style="font-size: 15px; font-weight: 700; margin-bottom: 6px">主要问题</div>
+          <div style="font-size: 13px; line-height: 1.7; color: #334155">{{ customer.issue || "未填写" }}</div>
+          <div style="font-size: 15px; font-weight: 700; margin: 16px 0 6px">康复目标</div>
+          <div style="font-size: 13px; line-height: 1.7; color: #334155">{{ customer.goal || "未填写" }}</div>
           <template v-if="customer.summary">
-            <div style="font-size: 15px; font-weight: 700; margin: 16px 0 6px;">概况</div>
-            <div style="font-size: 13px; line-height: 1.7; color: #334155;">{{ customer.summary }}</div>
+            <div style="font-size: 15px; font-weight: 700; margin: 16px 0 6px">概况</div>
+            <div style="font-size: 13px; line-height: 1.7; color: #334155">{{ customer.summary }}</div>
           </template>
-          <div v-if="customer.tags.length" style="margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px;">
+          <div v-if="customer.tags.length" style="margin-top: 16px; display: flex; flex-wrap: wrap; gap: 6px">
             <span
               v-for="t in customer.tags"
               :key="t"
-              style="background: #f1f5f9; color: #475569; font-size: 12px; padding: 3px 10px; border-radius: 999px;"
-            >{{ t }}</span>
+              style="background: #f1f5f9; color: #475569; font-size: 12px; padding: 3px 10px; border-radius: 999px"
+              >{{ t }}</span
+            >
           </div>
         </div>
 
-        <div style="margin-top: 28px;">
-          <div style="font-size: 15px; font-weight: 700; margin-bottom: 12px;">跟进时间线（共 {{ customer.followups.length }} 条）</div>
-          <div v-if="customer.followups.length === 0" style="font-size: 13px; color: #94a3b8;">暂无跟进记录</div>
+        <div style="margin-top: 28px">
+          <div style="font-size: 15px; font-weight: 700; margin-bottom: 12px">
+            跟进时间线（共 {{ customer.followups.length }} 条）
+          </div>
+          <div v-if="customer.followups.length === 0" style="font-size: 13px; color: #94a3b8">暂无跟进记录</div>
           <div
             v-for="f in customer.followups"
             :key="f.id"
-            style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-bottom: 12px;"
+            style="border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin-bottom: 12px"
           >
-            <div style="display: flex; justify-content: space-between; font-size: 12px; color: #64748b;">
-              <span style="font-weight: 700; color: #0ea5e9;">{{ f.type }}</span>
+            <div style="display: flex; justify-content: space-between; font-size: 12px; color: #64748b">
+              <span style="font-weight: 700; color: #0ea5e9">{{ f.type }}</span>
               <span>{{ f.date }}</span>
             </div>
-            <div style="font-size: 14px; font-weight: 600; margin-top: 6px;">{{ f.summary }}</div>
-            <div v-if="f.progress" style="font-size: 12px; color: #334155; margin-top: 6px;"><b>本次进展：</b>{{ f.progress }}</div>
-            <div v-if="f.attention" style="font-size: 12px; color: #334155; margin-top: 4px;"><b>需关注：</b>{{ f.attention }}</div>
-            <div v-if="f.feeling" style="font-size: 12px; color: #334155; margin-top: 4px;"><b>客户反馈：</b>{{ f.feeling }}</div>
-            <div v-if="f.plan" style="font-size: 12px; color: #334155; margin-top: 4px;"><b>下一步：</b>{{ f.plan }}</div>
+            <div style="font-size: 14px; font-weight: 600; margin-top: 6px">{{ f.summary }}</div>
+            <div v-if="f.progress" style="font-size: 12px; color: #334155; margin-top: 6px">
+              <b>本次进展：</b>{{ f.progress }}
+            </div>
+            <div v-if="f.attention" style="font-size: 12px; color: #334155; margin-top: 4px">
+              <b>需关注：</b>{{ f.attention }}
+            </div>
+            <div v-if="f.feeling" style="font-size: 12px; color: #334155; margin-top: 4px">
+              <b>客户反馈：</b>{{ f.feeling }}
+            </div>
+            <div v-if="f.plan" style="font-size: 12px; color: #334155; margin-top: 4px">
+              <b>下一步：</b>{{ f.plan }}
+            </div>
           </div>
         </div>
       </section>
