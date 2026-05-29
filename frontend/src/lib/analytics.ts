@@ -5,15 +5,9 @@ import type { Customer, Task, WorkspaceUser } from "@/stores/workspace";
 /** 顶部 4 个汇总指标 */
 export function summaryMetrics(customers: Customer[]) {
   const count = customers.length;
-  const avgIntent = count
-    ? Math.round(customers.reduce((sum, c) => sum + (c.intentScore || 0), 0) / count)
-    : 0;
-  const highRiskPct = count
-    ? Math.round((customers.filter((c) => c.riskLevel >= 4).length / count) * 100)
-    : 0;
-  const avgStage = count
-    ? Math.round(customers.reduce((sum, c) => sum + stageRate(c.stage), 0) / count)
-    : 0;
+  const avgIntent = count ? Math.round(customers.reduce((sum, c) => sum + (c.intentScore || 0), 0) / count) : 0;
+  const highRiskPct = count ? Math.round((customers.filter((c) => c.riskLevel >= 4).length / count) * 100) : 0;
+  const avgStage = count ? Math.round(customers.reduce((sum, c) => sum + stageRate(c.stage), 0) / count) : 0;
   return { count, avgIntent, highRiskPct, avgStage };
 }
 

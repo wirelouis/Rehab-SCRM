@@ -2,12 +2,7 @@
 import { computed } from "vue";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { permissionCatalog, roleMeta, type Role } from "@/lib/seeds";
-import {
-  summaryMetrics,
-  stageFunnel,
-  recentTrend,
-  taskCompletionByUser,
-} from "@/lib/analytics";
+import { summaryMetrics, stageFunnel, recentTrend, taskCompletionByUser } from "@/lib/analytics";
 import MetricCard from "@/components/common/MetricCard.vue";
 import BarChart from "@/components/common/BarChart.vue";
 import Sparkline from "@/components/common/Sparkline.vue";
@@ -104,7 +99,8 @@ function permLabelsForRole(role: Role): string[] {
               v-for="label in permLabelsForRole(user.role)"
               :key="label"
               class="rounded-md bg-card px-1.5 py-0.5 text-[11px] text-muted-foreground"
-            >{{ label }}</span>
+              >{{ label }}</span
+            >
           </div>
         </div>
       </div>

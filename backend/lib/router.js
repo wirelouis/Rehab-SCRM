@@ -1,6 +1,11 @@
 const { requestLog } = require("./logger");
 
-const DEFAULT_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3030", "http://127.0.0.1:3030"];
+const DEFAULT_ORIGINS = [
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:3030",
+  "http://127.0.0.1:3030",
+];
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || "").split(",").filter(Boolean).concat(DEFAULT_ORIGINS);
 
 function corsHeaders(req) {
@@ -31,9 +36,15 @@ function readJson(req, maxBytes = 5 * 1024 * 1024) {
       if (body.length > maxBytes) reject(new Error("payload_too_large"));
     });
     req.on("end", () => {
-      if (!body) { resolve({}); return; }
-      try { resolve(JSON.parse(body)); }
-      catch (e) { reject(e); }
+      if (!body) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(body));
+      } catch (e) {
+        reject(e);
+      }
     });
     req.on("error", reject);
   });

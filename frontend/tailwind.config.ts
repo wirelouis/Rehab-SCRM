@@ -12,13 +12,7 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: [
-          "PingFang SC",
-          "Microsoft YaHei",
-          "Segoe UI",
-          "system-ui",
-          "sans-serif",
-        ],
+        sans: ["PingFang SC", "Microsoft YaHei", "Segoe UI", "system-ui", "sans-serif"],
       },
       colors: {
         border: "hsl(var(--border))",

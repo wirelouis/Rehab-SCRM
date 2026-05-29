@@ -27,9 +27,7 @@ const selectedId = ref<string>("");
 const selected = computed(() => workspace.users.find((u) => u.id === selectedId.value) || null);
 
 onMounted(() => {
-  selectedId.value = canManageUsers.value
-    ? accessibleUsers.value[0]?.id || ""
-    : auth.user?.id || "";
+  selectedId.value = canManageUsers.value ? accessibleUsers.value[0]?.id || "" : auth.user?.id || "";
 });
 
 // 列表变化后保证选中项仍有效
@@ -122,12 +120,12 @@ const roleSelectOptions = (Object.keys(roleMeta) as Role[]).map((r) => ({
             v-for="user in accessibleUsers"
             :key="user.id"
             type="button"
-            :class="cn(
-              'rounded-xl border p-4 text-left transition-colors',
-              selectedId === user.id
-                ? 'border-brand bg-brand-soft'
-                : 'border-border bg-card hover:bg-muted/40'
-            )"
+            :class="
+              cn(
+                'rounded-xl border p-4 text-left transition-colors',
+                selectedId === user.id ? 'border-brand bg-brand-soft' : 'border-border bg-card hover:bg-muted/40'
+              )
+            "
             @click="selectedId = user.id"
           >
             <div class="flex items-start justify-between gap-2">
@@ -189,9 +187,7 @@ const roleSelectOptions = (Object.keys(roleMeta) as Role[]).map((r) => ({
         </Card>
 
         <Card v-if="canManageUsers" class="p-6">
-          <h3 class="flex items-center gap-2 text-base font-semibold">
-            <UserPlus class="h-4 w-4" /> 新增系统用户
-          </h3>
+          <h3 class="flex items-center gap-2 text-base font-semibold"><UserPlus class="h-4 w-4" /> 新增系统用户</h3>
           <p class="mt-1 text-xs text-muted-foreground">创建后可直接在登录界面使用该账号</p>
           <div class="mt-4 space-y-3">
             <div class="grid grid-cols-2 gap-3">

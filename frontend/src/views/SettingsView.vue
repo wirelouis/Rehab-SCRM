@@ -136,12 +136,14 @@ function resetData() {
           v-for="role in roleKeys"
           :key="role"
           type="button"
-          :class="cn(
-            'rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors',
-            selectedRole === role
-              ? 'border-brand bg-brand-soft text-brand'
-              : 'border-border bg-card text-muted-foreground hover:bg-muted'
-          )"
+          :class="
+            cn(
+              'rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors',
+              selectedRole === role
+                ? 'border-brand bg-brand-soft text-brand'
+                : 'border-border bg-card text-muted-foreground hover:bg-muted'
+            )
+          "
           @click="selectedRole = role"
         >
           {{ roleMeta[role].label }}
@@ -159,15 +161,13 @@ function resetData() {
           </Button>
         </div>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <div
-            v-for="group in permissionCatalog"
-            :key="group.id"
-            class="rounded-lg border border-border bg-card p-3"
-          >
+          <div v-for="group in permissionCatalog" :key="group.id" class="rounded-lg border border-border bg-card p-3">
             <div class="mb-2 flex items-center justify-between">
               <span class="text-xs font-semibold">{{ group.label }}</span>
               <span class="text-[11px] text-muted-foreground">
-                {{ group.items.filter((i) => workspace.roleHasPermission(selectedRole, i.id)).length }}/{{ group.items.length }}
+                {{ group.items.filter((i) => workspace.roleHasPermission(selectedRole, i.id)).length }}/{{
+                  group.items.length
+                }}
               </span>
             </div>
             <div class="space-y-2">
@@ -226,7 +226,9 @@ function resetData() {
             启用 AI 能力
           </label>
           <div class="flex items-center gap-3">
-            <span class="text-xs text-muted-foreground">最近检测：{{ formatDateTime(workspace.data.ai.lastCheckedAt) }}</span>
+            <span class="text-xs text-muted-foreground"
+              >最近检测：{{ formatDateTime(workspace.data.ai.lastCheckedAt) }}</span
+            >
             <Button variant="brand" size="sm" :disabled="aiTesting || !canManageAi" @click="testAi">
               <Plug class="h-3.5 w-3.5" /> {{ aiTesting ? "检测中..." : "测试连接" }}
             </Button>
@@ -302,7 +304,9 @@ function resetData() {
         </Button>
         <label>
           <input type="file" accept="application/json" class="hidden" @change="importJson" />
-          <span class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted">
+          <span
+            class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted"
+          >
             <Upload class="h-3.5 w-3.5" /> 导入备份 JSON
           </span>
         </label>

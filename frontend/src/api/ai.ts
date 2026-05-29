@@ -38,7 +38,10 @@ export async function chatCompletion(cfg: AiConfig, messages: ChatMessage[]): Pr
   const payload = await response.json();
   const content = payload?.choices?.[0]?.message?.content;
   return Array.isArray(content)
-    ? content.map((part: any) => (typeof part === "string" ? part : part.text || "")).join("").trim()
+    ? content
+        .map((part: any) => (typeof part === "string" ? part : part.text || ""))
+        .join("")
+        .trim()
     : String(content || "").trim();
 }
 
@@ -64,11 +67,7 @@ const SYSTEM_PROMPTS: Record<AiMode, string> = {
   teamPlan: "你是门店执行助理，请生成内部执行脚本，分成开场、判断和收尾动作。",
 };
 
-export async function generateForCustomer(
-  cfg: AiConfig,
-  customer: Customer,
-  mode: AiMode
-): Promise<string> {
+export async function generateForCustomer(cfg: AiConfig, customer: Customer, mode: AiMode): Promise<string> {
   if (!isConfigured(cfg)) {
     throw new Error("AI 未配置");
   }

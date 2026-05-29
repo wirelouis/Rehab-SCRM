@@ -2,14 +2,7 @@ export const STORAGE_KEY = "rehab_scrm_vue_workspace_v2_shell";
 
 export type Role = "owner" | "operations" | "therapist";
 export type ThemeMode = "light" | "dark" | "system";
-export type RouteName =
-  | "dashboard"
-  | "customers"
-  | "detail"
-  | "tasks"
-  | "analytics"
-  | "users"
-  | "settings";
+export type RouteName = "dashboard" | "customers" | "detail" | "tasks" | "analytics" | "users" | "settings";
 
 export const routeMeta: Record<RouteName, string> = {
   dashboard: "工作台",
@@ -52,9 +45,7 @@ export const permissionCatalog = [
   {
     id: "analytics",
     label: "经营分析",
-    items: [
-      { id: "analytics.view", label: "查看经营分析" },
-    ],
+    items: [{ id: "analytics.view", label: "查看经营分析" }],
   },
   {
     id: "customers",

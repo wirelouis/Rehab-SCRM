@@ -55,9 +55,7 @@ const metricList = computed(() => [
 ]);
 
 const todayList = computed(() => workspace.todayTasks.slice(0, 6));
-const upcomingList = computed(() =>
-  workspace.openTasks.filter((t) => t.dueDate > today()).slice(0, 6)
-);
+const upcomingList = computed(() => workspace.openTasks.filter((t) => t.dueDate > today()).slice(0, 6));
 const overdueList = computed(() => workspace.overdueTasks.slice(0, 6));
 const activityList = computed(() => workspace.activities.slice(0, 8));
 
@@ -77,12 +75,21 @@ function gotoCustomer(id: string) {
         <h1 class="mt-1 text-2xl font-semibold tracking-tight">{{ roleTitle }}</h1>
       </div>
       <div class="text-xs text-muted-foreground">
-        {{ new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" }) }}
+        {{
+          new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" })
+        }}
       </div>
     </div>
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <MetricCard v-for="m in metricList" :key="m.label" :label="m.label" :value="m.value" :hint="m.hint" :tone="m.tone" />
+      <MetricCard
+        v-for="m in metricList"
+        :key="m.label"
+        :label="m.label"
+        :value="m.value"
+        :hint="m.hint"
+        :tone="m.tone"
+      />
     </div>
 
     <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
@@ -93,7 +100,11 @@ function gotoCustomer(id: string) {
           </template>
         </SectionHeader>
 
-        <EmptyState v-if="todayList.length === 0" title="今天没有待办任务" description="可以去客户列表里翻翻有没有需要主动联系的人。" />
+        <EmptyState
+          v-if="todayList.length === 0"
+          title="今天没有待办任务"
+          description="可以去客户列表里翻翻有没有需要主动联系的人。"
+        />
         <ul v-else class="space-y-2">
           <li
             v-for="task in todayList"
@@ -155,7 +166,11 @@ function gotoCustomer(id: string) {
     <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
       <Card class="p-6">
         <SectionHeader title="近期动态" description="团队最新的操作流" />
-        <EmptyState v-if="activityList.length === 0" title="还没有动态" description="完成任务、新增跟进、新建客户后这里会自动更新。" />
+        <EmptyState
+          v-if="activityList.length === 0"
+          title="还没有动态"
+          description="完成任务、新增跟进、新建客户后这里会自动更新。"
+        />
         <ul v-else class="space-y-3">
           <li
             v-for="item in activityList"
