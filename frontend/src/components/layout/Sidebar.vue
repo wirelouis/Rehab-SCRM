@@ -56,6 +56,7 @@ function isActive(name: string) {
 
 function logout() {
   auth.clear();
+  workspace.clearLocal();
   router.push({ name: "login" });
 }
 </script>

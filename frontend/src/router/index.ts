@@ -1,12 +1,14 @@
 import { createRouter, createWebHashHistory } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import { useUIStore } from "@/stores/ui";
+import { useWorkspaceStore } from "@/stores/workspace";
 import type { Role } from "@/lib/seeds";
 
 declare module "vue-router" {
   interface RouteMeta {
     public?: boolean;
     role?: Role;
+    permission?: string;
     title?: string;
   }
 }
@@ -58,19 +60,19 @@ export const router = createRouter({
         {
           path: "analytics",
           name: "analytics",
-          meta: { title: "经营分析", role: "owner" },
+          meta: { title: "经营分析", permission: "analytics.view" },
           component: () => import("@/views/AnalyticsView.vue"),
         },
         {
           path: "users",
           name: "users",
-          meta: { title: "用户管理" },
+          meta: { title: "用户管理", role: "owner" },
           component: () => import("@/views/UsersView.vue"),
         },
         {
           path: "settings",
           name: "settings",
-          meta: { title: "系统设置" },
+          meta: { title: "系统设置", permission: "settings.view" },
           component: () => import("@/views/SettingsView.vue"),
         },
       ],
@@ -81,6 +83,7 @@ export const router = createRouter({
 router.beforeEach((to) => {
   const auth = useAuthStore();
   const ui = useUIStore();
+  const workspace = useWorkspaceStore();
   if (!auth.isAuthenticated && !to.meta.public) {
     return { name: "login", query: { redirect: to.fullPath } };
   }
@@ -90,6 +93,12 @@ router.beforeEach((to) => {
   if (to.meta.role && auth.role !== to.meta.role) {
     ui.flash("当前角色无权限访问该页面", "danger");
     return { name: "dashboard" };
+  }
+  if (to.meta.permission && auth.role) {
+    if (auth.role !== "owner" && !workspace.roleHasPermission(auth.role, to.meta.permission)) {
+      ui.flash("当前角色无权限访问该页面", "danger");
+      return { name: "dashboard" };
+    }
   }
   return true;
 });

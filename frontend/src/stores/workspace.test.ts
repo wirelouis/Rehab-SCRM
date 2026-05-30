@@ -224,4 +224,27 @@ describe("workspace store", () => {
     );
     expect(store.openTasks.map((t) => t.id)).toEqual(["early", "late"]);
   });
+
+  it("persist() strips password and apiKey from localStorage", async () => {
+    const store = useWorkspaceStore();
+    store.addUser({ name: "Eve", account: "eve", password: "secret123", role: "owner" });
+    store.data.ai.apiKey = "sk-very-secret-key";
+    // 触发深度 watcher
+    await new Promise((r) => setTimeout(r, 0));
+    const raw = localStorage.getItem("rehab_scrm_vue_workspace_v2_shell");
+    expect(raw).toBeTruthy();
+    expect(raw!).not.toContain("secret123");
+    expect(raw!).not.toContain("sk-very-secret-key");
+    const parsed = JSON.parse(raw!);
+    expect(parsed.users[0].password).toBeUndefined();
+    expect(parsed.ai.apiKey).toBe("");
+  });
+
+  it("clearLocal() wipes localStorage and resets workspace", () => {
+    const store = useWorkspaceStore();
+    store.addCustomer(seedCustomer({ name: "应被清除" }));
+    store.clearLocal();
+    expect(localStorage.getItem("rehab_scrm_vue_workspace_v2_shell")).toBeNull();
+    expect(store.customers).toHaveLength(0);
+  });
 });
