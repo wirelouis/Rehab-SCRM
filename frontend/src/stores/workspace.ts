@@ -120,7 +120,7 @@ function buildDefault(): WorkspaceData {
     },
     sync: {
       mode: "local",
-      apiBase: (import.meta.env.VITE_API_BASE || "http://127.0.0.1:3030").trim(),
+      apiBase: (import.meta.env.VITE_API_BASE || "/api").trim(),
       workspaceCode: "rehab-jingan-001",
       backendConnected: false,
       lastSyncedAt: "",
@@ -200,7 +200,19 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   function persist() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data.value));
+      const snapshot = JSON.parse(JSON.stringify(data.value));
+      // Strip sensitive fields before writing to localStorage
+      if (snapshot.users) {
+        snapshot.users = snapshot.users.map((u: any) => {
+          // eslint-disable-next-line @typescript-eslint/no-unused-vars
+          const { password: _pw, ...safe } = u;
+          return safe;
+        });
+      }
+      if (snapshot.ai && snapshot.ai.apiKey) {
+        snapshot.ai.apiKey = "";
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
     } catch {
       /* ignore */
     }
@@ -426,7 +438,18 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   // --- 数据管理
   function exportSnapshot(): string {
-    return JSON.stringify(data.value, null, 2);
+    const copy = JSON.parse(JSON.stringify(data.value));
+    if (copy.users) {
+      copy.users = copy.users.map((u: WorkspaceUser & { password?: string }) => {
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        const { password: _pw, ...safe } = u;
+        return safe;
+      });
+    }
+    if (copy.ai && copy.ai.apiKey) {
+      copy.ai.apiKey = "";
+    }
+    return JSON.stringify(copy, null, 2);
   }
 
   function importSnapshot(json: string): { ok: boolean; error?: string } {
@@ -444,6 +467,16 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   function resetToSeed() {
     const keepSync = { ...data.value.sync };
+    data.value = { ...buildDefault(), sync: keepSync };
+  }
+
+  function clearLocal() {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    const keepSync = { ...data.value.sync, backendConnected: false, lastSyncedAt: "" };
     data.value = { ...buildDefault(), sync: keepSync };
   }
 
@@ -519,6 +552,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     exportSnapshot,
     importSnapshot,
     resetToSeed,
+    clearLocal,
     syncIfRemote,
     pullFromBackend,
     pushToBackend,

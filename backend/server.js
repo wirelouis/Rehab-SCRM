@@ -3,28 +3,23 @@ const { log } = require("./lib/logger");
 const { createRouter, sendJson, readJson, bearerToken } = require("./lib/router");
 const store = require("./lib/store");
 const auth = require("./lib/auth");
-const { validateLogin, validateSync, validatePatch } = require("./lib/validators");
+const {
+  validateLogin,
+  validateSync,
+  validateCustomerPatch,
+  validateTaskPatch,
+  validateMetaPatch,
+  validateAiPatch,
+} = require("./lib/validators");
 const audit = require("./lib/audit");
 const enc = require("./lib/crypto");
+const aiProxy = require("./lib/ai");
+const { sanitizeUser, sanitizeWorkspace } = require("./lib/sanitize");
 
 const PORT = Number(process.env.PORT || 3030);
 const HOST = process.env.HOST || "127.0.0.1";
 
 const router = createRouter();
-
-function sanitizeUser(user) {
-  if (!user) return null;
-  return { id: user.id, account: user.account, name: user.name, title: user.title, role: user.role };
-}
-
-function sanitizeWorkspace(ws) {
-  const copy = JSON.parse(JSON.stringify(ws));
-  copy.users = (copy.users || []).map(sanitizeUser);
-  if (copy.ai && copy.ai.apiKey) {
-    copy.ai.apiKey = enc.mask(copy.ai.apiKey);
-  }
-  return copy;
-}
 
 function summary(ws) {
   return {
@@ -156,6 +151,7 @@ router.add("GET", "/workspace", (ctx) => {
 router.add("POST", "/workspace/sync", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
+  if (!requirePermission(ctx, session, "sync.manage")) return;
   const body = await readJson(ctx.req);
   const err = validateSync(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
@@ -163,18 +159,38 @@ router.add("POST", "/workspace/sync", async (ctx) => {
   store.snapshot();
   const current = store.get();
   const incoming = body.workspace;
+
+  // Preserve existing passwords for users that come back from the frontend
+  // without one (the frontend never receives raw passwords via sanitizeWorkspace).
+  const existingByAccount = new Map();
+  const existingById = new Map();
+  for (const u of current.users || []) {
+    if (u.id) existingById.set(u.id, u);
+    if (u.account) existingByAccount.set(u.account, u);
+  }
+  const mergedUsers = Array.isArray(incoming.users)
+    ? incoming.users.map((u) => {
+        if (u.password) return u;
+        const prev = existingById.get(u.id) || existingByAccount.get(u.account);
+        return prev && prev.password ? { ...u, password: prev.password } : u;
+      })
+    : current.users;
+
   const next = {
     workspaceCode: current.workspaceCode,
     meta: incoming.meta || current.meta,
     ai: incoming.ai || current.ai,
     permissions: incoming.permissions || current.permissions,
-    users: Array.isArray(incoming.users) ? incoming.users : current.users,
+    users: mergedUsers,
     customers: Array.isArray(incoming.customers) ? incoming.customers : current.customers,
     tasks: Array.isArray(incoming.tasks) ? incoming.tasks : current.tasks,
     activities: Array.isArray(incoming.activities) ? incoming.activities : current.activities,
   };
   await auth.ensureHashedPasswords(next.users);
-  if (next.ai && next.ai.apiKey && !enc.isEncrypted(next.ai.apiKey)) {
+  // Preserve existing AI apiKey when frontend sends back a masked one (never accept "*****" as a real key).
+  if (next.ai && next.ai.apiKey && /^\*+/.test(next.ai.apiKey)) {
+    next.ai.apiKey = current.ai?.apiKey || "";
+  } else if (next.ai && next.ai.apiKey && !enc.isEncrypted(next.ai.apiKey)) {
     next.ai.apiKey = enc.encrypt(next.ai.apiKey);
   }
   store.set(next);
@@ -203,6 +219,7 @@ router.add("GET", "/workspace/snapshots", (ctx) => {
 router.add("POST", "/workspace/restore/:id", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
+  if (!requirePermission(ctx, session, "sync.manage")) return;
   const data = store.restoreSnapshot(ctx.params.id);
   if (!data) return sendJson(ctx.res, 404, { error: "not_found", message: "快照不存在" }, ctx.req);
   audit.record({ userId: session.userId, action: "workspace.restore", target: ctx.params.id, ip: ctx.ip });
@@ -265,7 +282,7 @@ router.add("PATCH", "/customers/:id", async (ctx) => {
   if (!session) return;
   if (!requirePermission(ctx, session, "customer_pool.manage")) return;
   const body = await readJson(ctx.req);
-  const err = validatePatch(body);
+  const err = validateCustomerPatch(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
   const ws = store.get();
   const customer = (ws.customers || []).find((c) => c.id === ctx.params.id);
@@ -281,7 +298,7 @@ router.add("PATCH", "/tasks/:id", async (ctx) => {
   if (!session) return;
   if (!requirePermission(ctx, session, "tasks.execute")) return;
   const body = await readJson(ctx.req);
-  const err = validatePatch(body);
+  const err = validateTaskPatch(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
   const ws = store.get();
   const task = (ws.tasks || []).find((t) => t.id === ctx.params.id);
@@ -296,9 +313,12 @@ router.add("PATCH", "/workspace/meta", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
   const body = await readJson(ctx.req);
+  const err = validateMetaPatch(body);
+  if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
   const ws = store.get();
   ws.meta = { ...ws.meta, ...body };
   store.set(ws);
+  audit.record({ userId: session.userId, action: "workspace.meta.patch", ip: ctx.ip });
   sendJson(ctx.res, 200, { ok: true, meta: ws.meta }, ctx.req);
 });
 
@@ -307,6 +327,8 @@ router.add("PATCH", "/workspace/ai", async (ctx) => {
   if (!session) return;
   if (!requirePermission(ctx, session, "ai.manage")) return;
   const body = await readJson(ctx.req);
+  const err = validateAiPatch(body);
+  if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
   const ws = store.get();
   if (body.apiKey && !enc.isEncrypted(body.apiKey)) {
     body.apiKey = enc.encrypt(body.apiKey);
@@ -315,6 +337,70 @@ router.add("PATCH", "/workspace/ai", async (ctx) => {
   store.set(ws);
   audit.record({ userId: session.userId, action: "workspace.ai.patch", ip: ctx.ip });
   sendJson(ctx.res, 200, { ok: true, ai: { ...ws.ai, apiKey: enc.mask(ws.ai.apiKey) } }, ctx.req);
+});
+
+// ─── AI proxy (key stays server-side) ───
+async function callAi(ctx, mode, customer) {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  if (!requirePermission(ctx, session, "ai.generate")) return;
+  const ws = store.get();
+  try {
+    const text = customer
+      ? await aiProxy.generateForCustomer(ws.ai, customer, mode)
+      : await aiProxy.testConnection(ws.ai);
+    audit.record({
+      userId: session.userId,
+      action: customer ? `ai.generate.${mode}` : "ai.test",
+      target: customer ? customer.id : null,
+      ip: ctx.ip,
+    });
+    sendJson(ctx.res, 200, { ok: true, content: text }, ctx.req);
+  } catch (err) {
+    audit.record({
+      userId: session.userId,
+      action: customer ? `ai.generate.${mode}.fail` : "ai.test.fail",
+      target: customer ? customer.id : null,
+      ip: ctx.ip,
+      detail: err.code || "error",
+    });
+    if (err.code === "ai_not_configured") {
+      return sendJson(ctx.res, 400, { error: "ai_not_configured", message: "AI 未配置或未启用" }, ctx.req);
+    }
+    if (err.code === "bad_mode") {
+      return sendJson(ctx.res, 400, { error: "bad_mode", message: "未知 AI 模式" }, ctx.req);
+    }
+    return sendJson(
+      ctx.res,
+      502,
+      { error: "ai_upstream_error", message: "上游 AI 服务错误", status: err.status || 0 },
+      ctx.req
+    );
+  }
+}
+
+router.add("POST", "/ai/test", async (ctx) => {
+  await callAi(ctx, null, null);
+});
+
+router.add("POST", "/customers/:id/ai/:mode", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  if (!requirePermission(ctx, session, "ai.generate")) return;
+  const ws = store.get();
+  const customer = (ws.customers || []).find((c) => c.id === ctx.params.id);
+  if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
+  // 非 owner 只能访问自己负责的客户，防止跨客户 IDOR
+  const caller = (ws.users || []).find((u) => u.id === session.userId);
+  if (caller && caller.role !== "owner") {
+    const owned = customer.therapistId === session.userId || customer.operationsOwnerId === session.userId;
+    if (!owned) return sendJson(ctx.res, 403, { error: "forbidden", message: "无权访问该客户" }, ctx.req);
+  }
+  const mode = ctx.params.mode;
+  if (!["insight", "memberMessage", "teamPlan"].includes(mode)) {
+    return sendJson(ctx.res, 400, { error: "bad_mode", message: "未知 AI 模式" }, ctx.req);
+  }
+  await callAi(ctx, mode, customer);
 });
 
 // ─── Audit (owner only) ───

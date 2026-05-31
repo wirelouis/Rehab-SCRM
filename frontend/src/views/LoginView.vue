@@ -20,7 +20,7 @@ const ui = useUIStore();
 const form = reactive({
   account: "boss",
   password: "boss123456",
-  apiBase: workspace.sync.apiBase || "http://127.0.0.1:3030",
+  apiBase: workspace.sync.apiBase || "/api",
   workspaceCode: workspace.sync.workspaceCode || "rehab-jingan-001",
 });
 const submitting = ref(false);
@@ -118,7 +118,7 @@ async function submit() {
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1.5">
             <Label for="login-api">API Base</Label>
-            <Input id="login-api" v-model="form.apiBase" placeholder="http://127.0.0.1:3030" />
+            <Input id="login-api" v-model="form.apiBase" placeholder="/api 或 http://127.0.0.1:3030" />
           </div>
           <div class="space-y-1.5">
             <Label for="login-code">门店编码</Label>
