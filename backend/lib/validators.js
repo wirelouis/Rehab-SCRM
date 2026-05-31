@@ -151,6 +151,13 @@ const AI_FIELDS = {
     if (typeof v !== "string") return "baseUrl 格式错误";
     if (v.length > TEXT_MED) return "baseUrl 长度超限";
     if (v && !/^https?:\/\//i.test(v)) return "baseUrl 必须是 http(s) 链接";
+    // 拒绝内网/回环地址，防止 SSRF 探测内网服务
+    if (
+      v &&
+      /^https?:\/\/(localhost|127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.|::1|0\.0\.0\.0)/i.test(v)
+    ) {
+      return "baseUrl 不允许指向内网或回环地址";
+    }
     return null;
   },
   model: (v) => (isString(v, TEXT_SHORT) ? null : "model 长度超限"),

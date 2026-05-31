@@ -113,6 +113,18 @@ test("validateAiPatch: rejects invalid baseUrl", () => {
   assert.match(validateAiPatch({ baseUrl: "ftp://bad" }), /baseUrl/);
 });
 
+test("validateAiPatch: rejects private/loopback baseUrl (SSRF)", () => {
+  for (const url of [
+    "http://127.0.0.1/v1",
+    "http://localhost/v1",
+    "http://192.168.1.1/v1",
+    "http://10.0.0.1/v1",
+    "http://169.254.169.254/latest",
+  ]) {
+    assert.match(validateAiPatch({ baseUrl: url }), /内网|回环/, `should reject ${url}`);
+  }
+});
+
 test("validateAiPatch: rejects invalid temperature", () => {
   assert.match(validateAiPatch({ temperature: 5 }), /temperature/);
 });

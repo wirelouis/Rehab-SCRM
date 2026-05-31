@@ -390,6 +390,12 @@ router.add("POST", "/customers/:id/ai/:mode", async (ctx) => {
   const ws = store.get();
   const customer = (ws.customers || []).find((c) => c.id === ctx.params.id);
   if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
+  // 非 owner 只能访问自己负责的客户，防止跨客户 IDOR
+  const caller = (ws.users || []).find((u) => u.id === session.userId);
+  if (caller && caller.role !== "owner") {
+    const owned = customer.therapistId === session.userId || customer.operationsOwnerId === session.userId;
+    if (!owned) return sendJson(ctx.res, 403, { error: "forbidden", message: "无权访问该客户" }, ctx.req);
+  }
   const mode = ctx.params.mode;
   if (!["insight", "memberMessage", "teamPlan"].includes(mode)) {
     return sendJson(ctx.res, 400, { error: "bad_mode", message: "未知 AI 模式" }, ctx.req);
