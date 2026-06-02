@@ -75,24 +75,24 @@ function logout() {
     role="navigation"
     aria-label="主导航"
   >
-    <div class="flex h-14 items-center justify-between border-b border-border px-3">
-      <div v-if="!collapsed" class="flex min-w-0 items-center gap-2">
+    <div class="flex h-16 items-center justify-between border-b border-border px-4">
+      <div v-if="!collapsed" class="flex min-w-0 items-center gap-3">
         <div
-          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground font-semibold text-sm"
+          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-brand-foreground font-bold text-base shadow-sm transition-transform duration-200 hover:scale-105"
           aria-hidden="true"
         >
           R
         </div>
         <div class="min-w-0">
-          <div class="truncate text-sm font-semibold text-foreground">
+          <div class="truncate text-sm font-semibold text-foreground leading-snug">
             {{ workspace.meta.clinicName.slice(0, 6) || "Rehab" }}
           </div>
-          <div class="truncate text-[11px] text-muted-foreground">{{ workspace.meta.branchName }}</div>
+          <div class="truncate text-[11px] text-muted-foreground leading-relaxed">{{ workspace.meta.branchName }}</div>
         </div>
       </div>
       <div
         v-else
-        class="mx-auto flex h-8 w-8 items-center justify-center rounded-lg bg-brand text-brand-foreground font-semibold text-sm"
+        class="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-brand-foreground font-bold text-base shadow-sm transition-transform duration-200 hover:scale-105"
         aria-hidden="true"
       >
         R
@@ -102,7 +102,7 @@ function logout() {
       <button
         v-if="!collapsed"
         type="button"
-        class="hidden rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground lg:block"
+        class="hidden rounded-lg p-2 text-muted-foreground transition-all duration-200 hover:bg-muted hover:text-foreground hover:scale-105 lg:block"
         :aria-label="'收起侧边栏'"
         @click="ui.toggleSidebar()"
       >
@@ -111,7 +111,7 @@ function logout() {
       <!-- 移动：关闭 -->
       <button
         type="button"
-        class="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
+        class="rounded-lg p-2 text-muted-foreground transition-all duration-200 hover:bg-muted hover:text-foreground lg:hidden"
         aria-label="关闭侧边栏"
         @click="ui.closeMobileSidebar()"
       >
@@ -122,14 +122,14 @@ function logout() {
     <button
       v-if="collapsed"
       type="button"
-      class="mx-auto my-2 hidden rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground lg:block"
+      class="mx-auto my-3 hidden rounded-lg p-2 text-muted-foreground transition-all duration-200 hover:bg-muted hover:text-foreground hover:scale-105 lg:block"
       aria-label="展开侧边栏"
       @click="ui.toggleSidebar()"
     >
       <ChevronsRight class="h-4 w-4" aria-hidden="true" />
     </button>
 
-    <nav class="flex-1 overflow-y-auto px-2 py-3 space-y-0.5" aria-label="功能导航">
+    <nav class="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="功能导航">
       <SidebarItem
         v-for="item in navItems"
         :key="item.name"
@@ -141,17 +141,17 @@ function logout() {
       />
     </nav>
 
-    <div class="border-t border-border p-3">
-      <div v-if="!collapsed" class="space-y-2">
-        <div class="rounded-lg bg-muted/40 p-3">
-          <div class="text-sm font-medium text-foreground">{{ auth.user?.name }}</div>
-          <div class="mt-0.5 text-xs text-muted-foreground">
+    <div class="border-t border-border p-4">
+      <div v-if="!collapsed" class="space-y-3">
+        <div class="rounded-xl bg-muted/40 p-4 transition-all duration-200 hover:bg-muted/60">
+          <div class="text-sm font-semibold text-foreground">{{ auth.user?.name }}</div>
+          <div class="mt-1 text-xs text-muted-foreground leading-relaxed">
             {{ auth.user?.title }} · {{ auth.role ? roleMeta[auth.role].label : "" }}
           </div>
         </div>
         <button
           type="button"
-          class="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+          class="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold text-muted-foreground transition-all duration-200 hover:bg-destructive/10 hover:text-destructive"
           @click="logout"
         >
           <LogOut class="h-3.5 w-3.5" aria-hidden="true" />
@@ -161,7 +161,7 @@ function logout() {
       <button
         v-else
         type="button"
-        class="mx-auto flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+        class="mx-auto flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-all duration-200 hover:bg-destructive/10 hover:text-destructive hover:scale-105"
         aria-label="退出登录"
         @click="logout"
       >

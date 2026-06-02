@@ -47,7 +47,7 @@
     {
       "id": "user-owner-1",
       "account": "boss",
-      "password": "$2a$10$C.y02dKfTfZd0uIjICzqveA30NdB0.fjc2FS5/uZvQYzVSnZEf76i",
+      "password": "$2a$10$N7VKElZ7clCpxNz4wIX/6.GUTwvvHXsRp2DAyUPMEQWN0XMk7rdqe",
       "name": "吴总",
       "title": "门店老板",
       "role": "owner"
@@ -55,7 +55,7 @@
     {
       "id": "user-ops-1",
       "account": "ops",
-      "password": "$2a$10$45REDiGB5.0EyIDwC5lyWetc95vBjqddXU72sohnzkz50KKnqcXXS",
+      "password": "$2a$10$QGswyiPFM47BVJ8zEN1Sx.VZbzHgmHrhallCyhWKuDWgnkZjrktJW",
       "name": "陈运营",
       "title": "运营主管",
       "role": "operations"
@@ -63,15 +63,15 @@
     {
       "id": "user-therapist-1",
       "account": "therapist",
-      "password": "$2a$10$0BluS5VYtNDomjcM54HCVObfcR8tiU4V5CB8gyGTtKuguAORGujlS",
+      "password": "$2a$10$DB.hqXoq7vcC27MPBW7du.AAuk8IwdDW6Z3O0cQ16quJSMhjQTWUS",
       "name": "李治疗师",
       "title": "首席治疗师",
       "role": "therapist"
     },
     {
-      "id": "user-1780414906084-mz3j3ji",
+      "id": "user-1780418676878-vm0pgx1",
       "account": "newuser",
-      "password": "$2a$10$h2lVMf27.l42v8L8UVStseB8S8sTP76v/PQ8CQCgUfQ75z7RPB6sS",
+      "password": "$2a$10$OVAqxXL2OznVjOJBeS3ZfumFPJV0Ue9Yu7/Cs0zeoSgvAvnpNYZbq",
       "name": "新用户",
       "title": "测试",
       "role": "operations"

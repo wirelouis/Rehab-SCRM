@@ -63,49 +63,51 @@ async function submit() {
 </script>
 
 <template>
-  <div class="grid w-full max-w-5xl gap-6 lg:grid-cols-[1.2fr_1fr]">
-    <div class="hidden flex-col justify-between rounded-2xl border bg-card p-10 lg:flex">
-      <div class="flex items-center gap-2">
-        <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-brand text-brand-foreground font-semibold">
+  <div class="grid w-full max-w-5xl gap-8 lg:grid-cols-[1.2fr_1fr]">
+    <div class="hidden flex-col justify-between rounded-2xl border bg-card p-12 shadow-sm lg:flex animate-fade-in">
+      <div class="flex items-center gap-3">
+        <div
+          class="flex h-10 w-10 items-center justify-center rounded-xl bg-brand text-brand-foreground font-bold text-base shadow-sm"
+        >
           R
         </div>
-        <span class="text-sm font-semibold tracking-tight">Rehab SCRM</span>
+        <span class="text-base font-bold tracking-tight">Rehab SCRM</span>
       </div>
-      <div class="space-y-4">
-        <h1 class="text-3xl font-semibold leading-tight tracking-tight">康复门店的客户管理后台</h1>
-        <p class="text-sm leading-relaxed text-muted-foreground">
+      <div class="space-y-6">
+        <h1 class="text-4xl font-bold leading-tight tracking-tight">康复门店的客户管理后台</h1>
+        <p class="text-base leading-relaxed text-muted-foreground">
           覆盖建档、跟进、续费、风险预警全流程。多角色协作，端到端记录治疗师/运营动作，沉淀客户关系资产。
         </p>
-        <ul class="space-y-2 text-sm text-muted-foreground">
-          <li class="flex items-start gap-2">
-            <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
-            <span>客户档案：症状、目标、阶段、风险一站可见</span>
+        <ul class="space-y-3 text-sm text-muted-foreground">
+          <li class="flex items-start gap-3 transition-all duration-200 hover:translate-x-1">
+            <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+            <span class="leading-relaxed">客户档案：症状、目标、阶段、风险一站可见</span>
           </li>
-          <li class="flex items-start gap-2">
-            <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
-            <span>任务系统：完成即生成下一任务，跟进不断流</span>
+          <li class="flex items-start gap-3 transition-all duration-200 hover:translate-x-1">
+            <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+            <span class="leading-relaxed">任务系统：完成即生成下一任务，跟进不断流</span>
           </li>
-          <li class="flex items-start gap-2">
-            <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
-            <span>权限矩阵：老板/运营/治疗师各看各的画面</span>
+          <li class="flex items-start gap-3 transition-all duration-200 hover:translate-x-1">
+            <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+            <span class="leading-relaxed">权限矩阵：老板/运营/治疗师各看各的画面</span>
           </li>
         </ul>
       </div>
       <p class="text-xs text-muted-foreground">© 2026 Rehab SCRM</p>
     </div>
 
-    <Card class="p-8">
-      <div class="space-y-1">
-        <h2 class="text-xl font-semibold tracking-tight">登录</h2>
-        <p class="text-xs text-muted-foreground">使用门店账号登录工作台</p>
+    <Card class="p-10 shadow-sm animate-fade-in" style="animation-delay: 100ms">
+      <div class="space-y-2">
+        <h2 class="text-2xl font-bold tracking-tight">登录</h2>
+        <p class="text-sm text-muted-foreground leading-relaxed">使用门店账号登录工作台</p>
       </div>
 
-      <form class="mt-6 space-y-4" @submit.prevent="submit">
-        <div class="space-y-1.5">
+      <form class="mt-8 space-y-5" @submit.prevent="submit">
+        <div class="space-y-2">
           <Label for="login-account">账号</Label>
           <Input id="login-account" v-model="form.account" placeholder="请输入账号" autocomplete="username" />
         </div>
-        <div class="space-y-1.5">
+        <div class="space-y-2">
           <Label for="login-password">密码</Label>
           <Input
             id="login-password"
@@ -115,39 +117,39 @@ async function submit() {
             autocomplete="current-password"
           />
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div class="space-y-1.5">
+        <div class="grid grid-cols-2 gap-4">
+          <div class="space-y-2">
             <Label for="login-api">API Base</Label>
             <Input id="login-api" v-model="form.apiBase" placeholder="/api 或 http://127.0.0.1:3030" />
           </div>
-          <div class="space-y-1.5">
+          <div class="space-y-2">
             <Label for="login-code">门店编码</Label>
             <Input id="login-code" v-model="form.workspaceCode" placeholder="workspace code" />
           </div>
         </div>
-        <p
+        <div
           v-if="error"
           role="alert"
-          class="rounded-lg bg-[hsl(var(--danger))]/10 px-3 py-2 text-xs text-[hsl(var(--danger))]"
+          class="rounded-xl bg-[hsl(var(--danger))]/10 border border-[hsl(var(--danger))]/20 px-4 py-3 text-sm text-[hsl(var(--danger))] font-medium animate-scale-in"
         >
           {{ error }}
-        </p>
-        <Button type="submit" variant="brand" :disabled="submitting" :aria-busy="submitting" class="w-full">
+        </div>
+        <Button type="submit" variant="brand" size="lg" :disabled="submitting" :aria-busy="submitting" class="w-full">
           {{ submitting ? "登录中..." : "登录" }}
         </Button>
       </form>
 
-      <div class="mt-6 space-y-2">
-        <p class="text-[11px] uppercase tracking-wider text-muted-foreground">快速登录（开发种子账号）</p>
+      <div class="mt-8 space-y-3">
+        <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">快速登录（开发种子账号）</p>
         <div class="grid gap-2">
           <button
             v-for="acc in quickAccounts"
             :key="acc.account"
             type="button"
-            class="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2 text-left text-sm transition-colors hover:bg-muted"
+            class="flex items-center justify-between rounded-xl border border-border bg-background px-4 py-3 text-left text-sm transition-all duration-200 hover:bg-muted hover:border-muted-foreground/20 hover:shadow-sm"
             @click="pick(acc.account, acc.password)"
           >
-            <span class="font-medium">{{ acc.label }}</span>
+            <span class="font-semibold">{{ acc.label }}</span>
             <span class="text-xs text-muted-foreground">{{ acc.account }} / {{ acc.password }}</span>
           </button>
         </div>

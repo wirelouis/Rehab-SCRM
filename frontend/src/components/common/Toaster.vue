@@ -18,35 +18,35 @@ const tones = {
 
 <template>
   <div
-    class="pointer-events-none fixed right-4 top-4 z-[100] flex w-80 max-w-[90vw] flex-col gap-2"
+    class="pointer-events-none fixed right-4 top-4 z-[100] flex w-80 max-w-[90vw] flex-col gap-3"
     role="region"
     aria-label="通知"
     aria-live="polite"
   >
     <TransitionGroup
-      enter-active-class="transition duration-200"
-      leave-active-class="transition duration-200"
-      enter-from-class="-translate-y-2 opacity-0"
-      leave-to-class="-translate-y-2 opacity-0"
+      enter-active-class="transition-all duration-300 ease-spring"
+      leave-active-class="transition-all duration-200 ease-spring"
+      enter-from-class="translate-x-full opacity-0 scale-95"
+      leave-to-class="translate-x-full opacity-0 scale-95"
     >
       <div
         v-for="flash in ui.flashes"
         :key="flash.id"
         :class="[
-          'pointer-events-auto flex items-start gap-3 rounded-xl border bg-card px-4 py-3 shadow-md',
+          'pointer-events-auto flex items-start gap-3 rounded-xl border bg-card px-4 py-3.5 shadow-lg backdrop-blur-sm transition-all duration-200 hover:shadow-xl hover:-translate-y-0.5',
           tones[flash.type],
         ]"
         :role="flash.type === 'danger' ? 'alert' : 'status'"
       >
-        <component :is="icons[flash.type]" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        <p class="flex-1 text-sm leading-snug text-foreground">{{ flash.text }}</p>
+        <component :is="icons[flash.type]" class="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+        <p class="flex-1 text-sm font-medium leading-relaxed text-foreground">{{ flash.text }}</p>
         <button
           type="button"
-          class="rounded p-0.5 text-muted-foreground hover:text-foreground"
+          class="rounded-lg p-1 text-muted-foreground transition-all duration-200 hover:bg-muted-foreground/10 hover:text-foreground hover:scale-110"
           aria-label="关闭通知"
           @click="ui.dismissFlash(flash.id)"
         >
-          <X class="h-3.5 w-3.5" aria-hidden="true" />
+          <X class="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
     </TransitionGroup>

@@ -138,10 +138,10 @@ function gotoDetail(id: string) {
 
 <template>
   <div class="space-y-6">
-    <div class="flex flex-wrap items-end justify-between gap-3">
+    <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="text-2xl font-semibold tracking-tight">客户管理</h1>
-        <p class="mt-1 text-xs text-muted-foreground">维护客户档案、阶段、风险与跟进节奏</p>
+        <p class="mt-1.5 text-sm text-muted-foreground leading-relaxed">维护客户档案、阶段、风险与跟进节奏</p>
       </div>
       <Button v-permission="'customer_pool.manage'" variant="brand" @click="openNew">
         <Plus class="h-4 w-4" />
@@ -176,21 +176,22 @@ function gotoDetail(id: string) {
           <caption class="sr-only">
             客户列表，单击行进入详情
           </caption>
-          <thead class="bg-muted/40 text-left">
-            <tr class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              <th scope="col" class="px-4 py-3">客户</th>
-              <th scope="col" class="px-4 py-3">阶段</th>
-              <th scope="col" class="px-4 py-3">状态</th>
-              <th scope="col" class="px-4 py-3">风险</th>
-              <th scope="col" class="px-4 py-3">标签</th>
-              <th scope="col" class="px-4 py-3">最近访问</th>
+          <thead class="bg-muted/40 text-left sticky top-0 z-10">
+            <tr class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <th scope="col" class="px-4 py-3.5">客户</th>
+              <th scope="col" class="px-4 py-3.5">阶段</th>
+              <th scope="col" class="px-4 py-3.5">状态</th>
+              <th scope="col" class="px-4 py-3.5">风险</th>
+              <th scope="col" class="px-4 py-3.5">标签</th>
+              <th scope="col" class="px-4 py-3.5">最近访问</th>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="c in filtered"
+              v-for="(c, index) in filtered"
               :key="c.id"
-              class="cursor-pointer border-t border-border transition-colors hover:bg-muted/40 focus-within:bg-muted/60"
+              :style="{ animationDelay: `${index * 30}ms` }"
+              class="cursor-pointer border-t border-border transition-all duration-200 hover:bg-muted/50 hover:shadow-sm focus-within:bg-muted/60 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 animate-fade-in"
               tabindex="0"
               role="link"
               :aria-label="`查看客户 ${c.name} 的档案`"
@@ -198,35 +199,35 @@ function gotoDetail(id: string) {
               @keydown.enter="gotoDetail(c.id)"
               @keydown.space.prevent="gotoDetail(c.id)"
             >
-              <td class="px-4 py-3 align-top">
-                <div class="font-medium">{{ c.name }}</div>
-                <div class="mt-0.5 text-xs text-muted-foreground">
+              <td class="px-4 py-3.5 align-top">
+                <div class="font-medium text-foreground">{{ c.name }}</div>
+                <div class="mt-1 text-xs text-muted-foreground leading-relaxed">
                   {{ c.gender }} · {{ c.age }}岁 · {{ sanitizePhone(c.phone, maskPhone) }}
                 </div>
               </td>
-              <td class="px-4 py-3 align-top">
+              <td class="px-4 py-3.5 align-top">
                 <Pill tone="info">{{ c.stage }}</Pill>
               </td>
-              <td class="px-4 py-3 align-top">
+              <td class="px-4 py-3.5 align-top">
                 <Pill :tone="statusTone(c.status) as any">{{ c.status }}</Pill>
               </td>
-              <td class="px-4 py-3 align-top">
+              <td class="px-4 py-3.5 align-top">
                 <Pill :tone="riskTone(c.riskLevel)">{{ riskLabel(c.riskLevel) }}</Pill>
               </td>
-              <td class="px-4 py-3 align-top">
-                <div class="flex flex-wrap gap-1">
+              <td class="px-4 py-3.5 align-top">
+                <div class="flex flex-wrap gap-1.5">
                   <span
                     v-for="t in c.tags.slice(0, 3)"
                     :key="t"
-                    class="rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                    class="rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted-foreground/10"
                     >{{ t }}</span
                   >
-                  <span v-if="c.tags.length > 3" class="text-[11px] text-muted-foreground"
+                  <span v-if="c.tags.length > 3" class="text-[11px] text-muted-foreground self-center"
                     >+{{ c.tags.length - 3 }}</span
                   >
                 </div>
               </td>
-              <td class="px-4 py-3 align-top text-xs text-muted-foreground">{{ formatDate(c.lastVisit) }}</td>
+              <td class="px-4 py-3.5 align-top text-xs text-muted-foreground">{{ formatDate(c.lastVisit) }}</td>
             </tr>
           </tbody>
         </table>
