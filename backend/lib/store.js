@@ -150,6 +150,115 @@ function syncToDatabase(workspace) {
   }
 }
 
+/**
+ * 从 SQLite 读取并重建 workspace 对象
+ */
+function loadFromDatabase() {
+  const database = ensureDb();
+  if (!database) {
+    throw new Error("SQLite not initialized");
+  }
+
+  try {
+    const workspace = {};
+
+    // 1. 读取 workspace_meta
+    const metaRows = database.prepare("SELECT key, value FROM workspace_meta").all();
+    const metaMap = {};
+    for (const row of metaRows) {
+      metaMap[row.key] = row.value;
+    }
+
+    workspace.workspaceCode = metaMap.workspaceCode || "";
+    workspace.meta = {
+      clinicName: metaMap.clinicName || "",
+      branchName: metaMap.branchName || "",
+      servicePhone: metaMap.servicePhone || "",
+      address: metaMap.address || "",
+      lastSavedAt: metaMap.lastSavedAt || "",
+    };
+    workspace.ai = {
+      enabled: metaMap.ai_enabled === "1",
+      baseUrl: metaMap.ai_baseUrl || "",
+      model: metaMap.ai_model || "",
+      apiKey: metaMap.ai_apiKey || "",
+      temperature: parseFloat(metaMap.ai_temperature || "0.4"),
+      lastCheckedAt: metaMap.ai_lastCheckedAt || "",
+    };
+    workspace.permissions = metaMap.permissions ? JSON.parse(metaMap.permissions) : {};
+
+    // 2. 读取 users
+    workspace.users = database.prepare("SELECT * FROM users ORDER BY created_at").all();
+
+    // 3. 读取 customers（反序列化 JSON 列）
+    const customerRows = database.prepare("SELECT * FROM customers ORDER BY created_at").all();
+    workspace.customers = customerRows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      gender: c.gender || "",
+      age: c.age || null,
+      phone: c.phone || "",
+      source: c.source || "",
+      stage: c.stage,
+      status: c.status,
+      riskLevel: c.risk_level || null,
+      issue: c.issue || "",
+      goal: c.goal || "",
+      packageValue: c.package_value || null,
+      expectedRenewalValue: c.expected_renewal_value || null,
+      lastVisit: c.last_visit || "",
+      adherence: c.adherence || "",
+      intentScore: c.intent_score || null,
+      operationsOwnerId: c.operations_owner_id || "",
+      therapistId: c.therapist_id || "",
+      tags: c.tags ? JSON.parse(c.tags) : [],
+      summary: c.summary || "",
+      memberMessage: c.member_message || "",
+      teamPlan: c.team_plan || "",
+      ai: c.ai ? JSON.parse(c.ai) : {},
+      followups: c.followups ? JSON.parse(c.followups) : [],
+    }));
+
+    // 4. 读取 tasks
+    const taskRows = database.prepare("SELECT * FROM tasks ORDER BY created_at").all();
+    workspace.tasks = taskRows.map((t) => ({
+      id: t.id,
+      customerId: t.customer_id || "",
+      title: t.title,
+      type: t.type || "",
+      dueDate: t.due_date || "",
+      priority: t.priority || "",
+      status: t.status,
+      assignedRole: t.assigned_role || "",
+      assignedUserId: t.assigned_user_id || "",
+      note: t.note || "",
+      completedAt: t.completed_at || "",
+      nextStep: t.next_step || "",
+      reason: t.reason || "",
+    }));
+
+    // 5. 读取 activities
+    const activityRows = database.prepare("SELECT * FROM activities ORDER BY date DESC").all();
+    workspace.activities = activityRows.map((a) => ({
+      id: a.id,
+      date: a.date,
+      type: a.type,
+      customerId: a.customer_id || "",
+      actor: a.actor || "",
+      content: a.content || "",
+    }));
+
+    log(
+      "info",
+      `Loaded workspace from SQLite: ${workspace.customers.length} customers, ${workspace.tasks.length} tasks`
+    );
+    return workspace;
+  } catch (err) {
+    log("error", `Failed to load from SQLite: ${err.message}`);
+    throw err;
+  }
+}
+
 // ========== 原有函数 ==========
 
 function writeSync(data) {
@@ -161,6 +270,18 @@ function writeSync(data) {
 }
 
 function load() {
+  // 如果启用 PRIMARY_READ，从 SQLite 读取
+  if (SQLITE_PRIMARY_READ) {
+    try {
+      cache = loadFromDatabase();
+      return cache;
+    } catch (err) {
+      log("error", `Failed to load from SQLite, falling back to JSON: ${err.message}`);
+      // 回退到 JSON
+    }
+  }
+
+  // 默认从 JSON 读取
   ensureDir(DATA_DIR);
   if (!fs.existsSync(DATA_FILE)) {
     const seed = require("../seed")();
@@ -187,12 +308,12 @@ function set(next) {
   cache = next;
   dirty = true;
 
-  // 双写到 SQLite（如果启用）
-  if (SQLITE_DUAL_WRITE) {
+  // 双写到 SQLite（如果启用 DUAL_WRITE 或 PRIMARY_READ）
+  if (SQLITE_DUAL_WRITE || SQLITE_PRIMARY_READ) {
     try {
       syncToDatabase(next);
     } catch (err) {
-      log("error", `SQLite dual-write failed: ${err.message}`);
+      log("error", `SQLite write failed: ${err.message}`);
       // 继续写 JSON，确保数据不丢失
     }
   }
