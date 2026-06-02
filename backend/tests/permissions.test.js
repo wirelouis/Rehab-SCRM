@@ -66,6 +66,12 @@ async function waitForReady() {
 }
 
 test.before(async () => {
+  // 清理旧的 workspace.json，确保使用最新的 seed 数据
+  const workspaceFile = path.join(__dirname, "..", "data", "workspace.json");
+  if (fs.existsSync(workspaceFile)) {
+    fs.unlinkSync(workspaceFile);
+  }
+
   // 给后端一份隔离的 data dir，避免污染主仓库 workspace.json
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "rehab-perm-test-"));
   // server.js 直接读 __dirname/data，所以重定向方法是创建一份临时副本？太重。
