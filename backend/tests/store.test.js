@@ -4,6 +4,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 
+// 禁用 SQLite 双写，避免测试隔离时找不到依赖
+process.env.SQLITE_DUAL_WRITE = "false";
+process.env.SQLITE_PRIMARY_READ = "false";
+
 // Each test gets an isolated temp dir as the data directory.
 // We achieve isolation by clearing the require cache and overriding
 // the resolved DATA_DIR via a fake __dirname (the store resolves

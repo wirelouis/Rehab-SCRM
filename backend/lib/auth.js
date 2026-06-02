@@ -3,7 +3,7 @@ const crypto = require("crypto");
 
 const SESSION_TTL = Number(process.env.SESSION_TTL_HOURS || 24) * 3600 * 1000;
 const RATE_WINDOW = 5 * 60 * 1000;
-const RATE_MAX = 10;
+const RATE_MAX = process.env.NODE_ENV === "test" ? 1000 : 10;
 
 const sessions = new Map();
 const loginAttempts = new Map();

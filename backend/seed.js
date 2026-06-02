@@ -33,6 +33,7 @@ module.exports = function seedWorkspace() {
         "customers.view_all",
         "tasks.view_all",
         "permissions.manage",
+        "users.manage",
         "ai.manage",
         "sync.manage",
         "settings.view",

@@ -1,4 +1,5 @@
 const http = require("http");
+const bcrypt = require("bcryptjs");
 const { log } = require("./lib/logger");
 const { createRouter, sendJson, readJson, bearerToken } = require("./lib/router");
 const store = require("./lib/store");
@@ -10,6 +11,8 @@ const {
   validateTaskPatch,
   validateMetaPatch,
   validateAiPatch,
+  validateUserCreate,
+  validatePasswordChange,
 } = require("./lib/validators");
 const audit = require("./lib/audit");
 const enc = require("./lib/crypto");
@@ -56,6 +59,14 @@ function requirePermission(ctx, session, permId) {
     return false;
   }
   return true;
+}
+
+// 检查用户是否有权限（不发送响应）
+function hasPermission(ws, userId, permId) {
+  const user = (ws.users || []).find((u) => u.id === userId);
+  if (!user) return false;
+  if (user.role === "owner") return true;
+  return (ws.permissions?.[user.role] || []).includes(permId);
 }
 
 function today() {
@@ -119,7 +130,7 @@ router.add("GET", "/auth/session", (ctx) => {
   sendJson(
     ctx.res,
     200,
-    { ok: true, user: sanitizeUser(user), summary: summary(ws), createdAt: session.createdAt },
+    { ok: true, userId: session.userId, user: sanitizeUser(user), summary: summary(ws), createdAt: session.createdAt },
     ctx.req
   );
 });
@@ -224,6 +235,100 @@ router.add("POST", "/workspace/restore/:id", (ctx) => {
   if (!data) return sendJson(ctx.res, 404, { error: "not_found", message: "快照不存在" }, ctx.req);
   audit.record({ userId: session.userId, action: "workspace.restore", target: ctx.params.id, ip: ctx.ip });
   sendJson(ctx.res, 200, { ok: true, workspace: sanitizeWorkspace(data), summary: summary(data) }, ctx.req);
+});
+
+// ─── User Management ───
+router.add("POST", "/users", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  if (!requirePermission(ctx, session, "users.manage")) return;
+
+  const body = await readJson(ctx.req);
+  const err = validateUserCreate(body);
+  if (err) return sendJson(ctx.res, 400, { error: "invalid_input", message: err }, ctx.req);
+
+  const ws = store.get();
+
+  // 检查账号是否已存在
+  if ((ws.users || []).some((u) => u.account === body.account)) {
+    return sendJson(ctx.res, 400, { error: "account_exists", message: "账号已存在" }, ctx.req);
+  }
+
+  // 创建用户
+  const newUser = {
+    id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+    account: body.account,
+    password: bcrypt.hashSync(body.password, 10),
+    name: body.name,
+    title: body.title || "",
+    role: body.role,
+  };
+
+  ws.users.push(newUser);
+  store.set(ws);
+
+  audit.record({ userId: session.userId, action: "user.create", target: newUser.id, ip: ctx.ip });
+  sendJson(ctx.res, 201, { ok: true, user: sanitizeUser(newUser) }, ctx.req);
+});
+
+router.add("DELETE", "/users/:id", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  if (!requirePermission(ctx, session, "users.manage")) return;
+
+  const ws = store.get();
+  const userId = ctx.params.id;
+
+  // 不能删除自己
+  if (userId === session.userId) {
+    return sendJson(ctx.res, 400, { error: "cannot_delete_self", message: "不能删除自己" }, ctx.req);
+  }
+
+  const userIndex = ws.users.findIndex((u) => u.id === userId);
+  if (userIndex === -1) {
+    return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+  }
+
+  const deletedUser = ws.users.splice(userIndex, 1)[0];
+  store.set(ws);
+
+  audit.record({ userId: session.userId, action: "user.delete", target: userId, ip: ctx.ip });
+  sendJson(ctx.res, 200, { ok: true, deleted: sanitizeUser(deletedUser) }, ctx.req);
+});
+
+router.add("POST", "/users/:id/change-password", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+
+  const targetUserId = ctx.params.id;
+  const body = await readJson(ctx.req);
+  const err = validatePasswordChange(body);
+  if (err) return sendJson(ctx.res, 400, { error: "invalid_input", message: err }, ctx.req);
+
+  const ws = store.get();
+  const targetUser = ws.users.find((u) => u.id === targetUserId);
+  if (!targetUser) {
+    return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+  }
+
+  // 权限检查：只能改自己的密码，或者有 users.manage 权限
+  const canManageUsers = hasPermission(ws, session.userId, "users.manage");
+  if (targetUserId !== session.userId && !canManageUsers) {
+    return sendJson(ctx.res, 403, { error: "forbidden", message: "无权修改他人密码" }, ctx.req);
+  }
+
+  // 修改密码
+  targetUser.password = bcrypt.hashSync(body.newPassword, 10);
+  store.set(ws);
+
+  audit.record({
+    userId: session.userId,
+    action: "user.change_password",
+    target: targetUserId,
+    ip: ctx.ip,
+  });
+
+  sendJson(ctx.res, 200, { ok: true }, ctx.req);
 });
 
 // ─── Paginated endpoints ───
