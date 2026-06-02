@@ -506,6 +506,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   async function pushToBackend() {
     try {
       const payload = deepClone(data.value);
+      // 用户管理现在通过专用 API，不再通过 sync 推送
+      // 但为了类型兼容，仍然包含 users（后端会忽略它）
       await workspaceApi.syncWorkspace(payload);
       data.value.sync.lastSyncedAt = now();
       data.value.sync.backendConnected = true;

@@ -1,220 +1,279 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch, onMounted } from "vue";
-import { Trash2, UserPlus } from "lucide-vue-next";
+import { ref, onMounted } from "vue";
+import { UserPlus, Trash2, Key } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { useUIStore } from "@/stores/ui";
-import { usePermissions } from "@/composables/usePermissions";
-import { roleMeta, type Role } from "@/lib/seeds";
+import { createUser, deleteUser, changePassword, type User, type CreateUserRequest } from "@/api/users";
+import { roleMeta } from "@/lib/seeds";
 import Card from "@/components/ui/Card.vue";
 import Button from "@/components/ui/Button.vue";
 import Input from "@/components/ui/Input.vue";
 import Label from "@/components/ui/Label.vue";
-import Select from "@/components/ui/Select.vue";
-import Pill from "@/components/common/Pill.vue";
-import { cn } from "@/lib/utils";
+import Dialog from "@/components/ui/Dialog.vue";
 
 const workspace = useWorkspaceStore();
 const auth = useAuthStore();
 const ui = useUIStore();
-const { canManageUsers } = usePermissions();
 
-const accessibleUsers = computed(() =>
-  canManageUsers.value ? workspace.users : workspace.users.filter((u) => u.id === auth.user?.id)
-);
+const users = ref<User[]>([]);
+const loading = ref(false);
 
-const selectedId = ref<string>("");
-const selected = computed(() => workspace.users.find((u) => u.id === selectedId.value) || null);
+// 创建用户
+const showCreateDialog = ref(false);
+const createForm = ref<CreateUserRequest>({
+  account: "",
+  password: "",
+  name: "",
+  title: "",
+  role: "therapist",
+});
+const creating = ref(false);
+
+// 删除用户
+const showDeleteDialog = ref(false);
+const deletingUser = ref<User | null>(null);
+const deleting = ref(false);
+
+// 修改密码
+const showPasswordDialog = ref(false);
+const changingPasswordUser = ref<User | null>(null);
+const newPassword = ref("");
+const confirmPassword = ref("");
+const changingPassword = ref(false);
+
+// 加载用户列表
+async function loadUsers() {
+  loading.value = true;
+  try {
+    // 从 workspace 获取用户列表
+    users.value = workspace.data.users || [];
+  } finally {
+    loading.value = false;
+  }
+}
+
+// 创建用户
+async function handleCreate() {
+  if (!createForm.value.account || !createForm.value.password || !createForm.value.name) {
+    ui.flash("请填写必填字段", "danger");
+    return;
+  }
+  creating.value = true;
+  try {
+    await createUser(createForm.value);
+    ui.flash("用户创建成功", "success");
+    showCreateDialog.value = false;
+    createForm.value = { account: "", password: "", name: "", title: "", role: "therapist" };
+    await workspace.pullFromBackend(); // 重新拉取 workspace 数据
+    loadUsers();
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "创建失败", "danger");
+  } finally {
+    creating.value = false;
+  }
+}
+
+// 删除用户
+function confirmDelete(user: User) {
+  if (user.id === auth.user?.id) {
+    ui.flash("不能删除自己", "danger");
+    return;
+  }
+  deletingUser.value = user;
+  showDeleteDialog.value = true;
+}
+
+async function handleDelete() {
+  if (!deletingUser.value) return;
+  deleting.value = true;
+  try {
+    await deleteUser(deletingUser.value.id);
+    ui.flash("用户已删除", "success");
+    showDeleteDialog.value = false;
+    deletingUser.value = null;
+    await workspace.pullFromBackend();
+    loadUsers();
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "删除失败", "danger");
+  } finally {
+    deleting.value = false;
+  }
+}
+
+// 修改密码
+function openPasswordDialog(user: User) {
+  changingPasswordUser.value = user;
+  newPassword.value = "";
+  confirmPassword.value = "";
+  showPasswordDialog.value = true;
+}
+
+async function handleChangePassword() {
+  if (!changingPasswordUser.value) return;
+  if (!newPassword.value || newPassword.value.length < 6) {
+    ui.flash("密码至少 6 位", "danger");
+    return;
+  }
+  if (newPassword.value !== confirmPassword.value) {
+    ui.flash("两次密码不一致", "danger");
+    return;
+  }
+  changingPassword.value = true;
+  try {
+    await changePassword(changingPasswordUser.value.id, newPassword.value);
+    ui.flash("密码修改成功", "success");
+    showPasswordDialog.value = false;
+    changingPasswordUser.value = null;
+    newPassword.value = "";
+    confirmPassword.value = "";
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "修改失败", "danger");
+  } finally {
+    changingPassword.value = false;
+  }
+}
 
 onMounted(() => {
-  selectedId.value = canManageUsers.value ? accessibleUsers.value[0]?.id || "" : auth.user?.id || "";
+  loadUsers();
 });
-
-// 列表变化后保证选中项仍有效
-watch(accessibleUsers, (list) => {
-  if (!list.some((u) => u.id === selectedId.value)) {
-    selectedId.value = list[0]?.id || "";
-  }
-});
-
-// 改密码
-const pwForm = reactive({ current: "", next: "", confirm: "" });
-function resetPwForm() {
-  pwForm.current = "";
-  pwForm.next = "";
-  pwForm.confirm = "";
-}
-watch(selectedId, resetPwForm);
-
-const requireCurrent = computed(() => !canManageUsers.value && selected.value?.id === auth.user?.id);
-
-function savePassword() {
-  if (!selected.value) {
-    ui.flash("请先选择账号", "danger");
-    return;
-  }
-  if (pwForm.next !== pwForm.confirm) {
-    ui.flash("两次输入的新密码不一致", "danger");
-    return;
-  }
-  const result = workspace.updateUserPassword(selected.value.id, pwForm.next, {
-    requireCurrent: requireCurrent.value,
-    currentPassword: pwForm.current,
-  });
-  if (result.ok) {
-    ui.flash("密码已更新", "success");
-    resetPwForm();
-  } else {
-    ui.flash(result.error || "更新失败", "danger");
-  }
-}
-
-// 新增用户
-const newForm = reactive({ name: "", account: "", password: "", role: "operations" as Role });
-function resetNewForm() {
-  newForm.name = "";
-  newForm.account = "";
-  newForm.password = "";
-  newForm.role = "operations";
-}
-function createUser() {
-  const result = workspace.addUser({ ...newForm });
-  if (result.ok) {
-    ui.flash("系统用户已创建", "success");
-    resetNewForm();
-    if (result.user) selectedId.value = result.user.id;
-  } else {
-    ui.flash(result.error || "创建失败", "danger");
-  }
-}
-
-function deleteUser(userId: string) {
-  const result = workspace.removeUser(userId, auth.user?.id || "");
-  ui.flash(result.ok ? "系统用户已删除" : result.error || "删除失败", result.ok ? "success" : "danger");
-}
-
-const roleSelectOptions = (Object.keys(roleMeta) as Role[]).map((r) => ({
-  value: r,
-  label: roleMeta[r].label,
-}));
 </script>
 
 <template>
-  <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">用户管理</h1>
-      <p class="mt-1 text-xs text-muted-foreground">
-        {{ canManageUsers ? "管理全部门店账号、角色与密码" : "查看本人账号信息并修改登录密码" }}
-      </p>
-    </div>
-
-    <div class="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
-      <!-- 成员列表 -->
-      <Card class="p-6">
-        <div class="mb-4 flex items-center justify-between">
-          <h3 class="text-base font-semibold">成员列表</h3>
-          <Pill tone="slate">{{ accessibleUsers.length }} 人</Pill>
-        </div>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <button
-            v-for="user in accessibleUsers"
-            :key="user.id"
-            type="button"
-            :class="
-              cn(
-                'rounded-xl border p-4 text-left transition-colors',
-                selectedId === user.id ? 'border-brand bg-brand-soft' : 'border-border bg-card hover:bg-muted/40'
-              )
-            "
-            @click="selectedId = user.id"
-          >
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="truncate text-sm font-medium">{{ user.name }}</div>
-                <div class="mt-0.5 truncate text-xs text-muted-foreground">{{ user.title }}</div>
-              </div>
-              <Pill :tone="(roleMeta[user.role]?.tone as any) || 'slate'">{{ roleMeta[user.role]?.label }}</Pill>
-            </div>
-            <div class="mt-3 flex items-center justify-between">
-              <span class="text-xs text-muted-foreground">账号：{{ user.account }}</span>
-              <span
-                v-if="canManageUsers && user.id !== auth.user?.id"
-                class="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-xs text-[hsl(var(--danger))] hover:bg-[hsl(var(--danger))]/10"
-                @click.stop="deleteUser(user.id)"
-              >
-                <Trash2 class="h-3.5 w-3.5" /> 删除
-              </span>
-            </div>
-          </button>
-        </div>
-      </Card>
-
-      <!-- 操作面板 -->
-      <div class="space-y-6">
-        <Card class="p-6">
-          <h3 class="text-base font-semibold">更改密码</h3>
-          <p class="mt-1 text-xs text-muted-foreground">
-            {{ canManageUsers ? "可为任意账号直接设置新密码" : "修改本人密码需先输入当前密码" }}
-          </p>
-          <div class="mt-4 space-y-3">
-            <div class="grid grid-cols-2 gap-3">
-              <div class="space-y-1.5">
-                <Label>目标账号</Label>
-                <Input :model-value="selected?.account || ''" disabled />
-              </div>
-              <div class="space-y-1.5">
-                <Label>角色</Label>
-                <Input :model-value="selected ? roleMeta[selected.role]?.label : ''" disabled />
-              </div>
-            </div>
-            <div v-if="requireCurrent" class="space-y-1.5">
-              <Label>当前密码</Label>
-              <Input v-model="pwForm.current" type="password" placeholder="请输入当前密码" />
-            </div>
-            <div class="space-y-1.5">
-              <Label>新密码</Label>
-              <Input v-model="pwForm.next" type="password" placeholder="至少 6 位" />
-            </div>
-            <div class="space-y-1.5">
-              <Label>确认新密码</Label>
-              <Input v-model="pwForm.confirm" type="password" placeholder="请再次输入" />
-            </div>
-            <div class="flex gap-2 pt-1">
-              <Button variant="brand" size="sm" @click="savePassword">保存新密码</Button>
-              <Button variant="ghost" size="sm" @click="resetPwForm">清空</Button>
-            </div>
-          </div>
-        </Card>
-
-        <Card v-if="canManageUsers" class="p-6">
-          <h3 class="flex items-center gap-2 text-base font-semibold"><UserPlus class="h-4 w-4" /> 新增系统用户</h3>
-          <p class="mt-1 text-xs text-muted-foreground">创建后可直接在登录界面使用该账号</p>
-          <div class="mt-4 space-y-3">
-            <div class="grid grid-cols-2 gap-3">
-              <div class="space-y-1.5">
-                <Label>姓名</Label>
-                <Input v-model="newForm.name" placeholder="请输入姓名" />
-              </div>
-              <div class="space-y-1.5">
-                <Label>账号</Label>
-                <Input v-model="newForm.account" placeholder="登录账号" />
-              </div>
-              <div class="space-y-1.5">
-                <Label>密码</Label>
-                <Input v-model="newForm.password" type="password" placeholder="至少 6 位" />
-              </div>
-              <div class="space-y-1.5">
-                <Label>角色</Label>
-                <Select v-model="newForm.role" :options="roleSelectOptions" />
-              </div>
-            </div>
-            <div class="flex gap-2 pt-1">
-              <Button variant="brand" size="sm" @click="createUser">创建用户</Button>
-              <Button variant="ghost" size="sm" @click="resetNewForm">清空表单</Button>
-            </div>
-          </div>
-        </Card>
+  <div class="mx-auto max-w-6xl space-y-6 p-6">
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="text-2xl font-semibold">用户管理</h1>
+        <p class="mt-1 text-sm text-muted-foreground">管理系统用户账号、角色和权限</p>
       </div>
+      <Button @click="showCreateDialog = true">
+        <UserPlus class="h-4 w-4" />
+        创建用户
+      </Button>
     </div>
+
+    <!-- 用户列表 -->
+    <Card class="p-6">
+      <div v-if="loading" class="py-12 text-center text-sm text-muted-foreground">加载中...</div>
+      <div v-else-if="users.length === 0" class="py-12 text-center text-sm text-muted-foreground">暂无用户</div>
+      <div v-else class="overflow-x-auto">
+        <table class="w-full">
+          <thead>
+            <tr class="border-b border-border text-left text-sm font-medium text-muted-foreground">
+              <th class="pb-3">账号</th>
+              <th class="pb-3">姓名</th>
+              <th class="pb-3">职位</th>
+              <th class="pb-3">角色</th>
+              <th class="pb-3 text-right">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="user in users" :key="user.id" class="border-b border-border last:border-0">
+              <td class="py-3 font-mono text-sm">{{ user.account }}</td>
+              <td class="py-3">{{ user.name }}</td>
+              <td class="py-3 text-sm text-muted-foreground">{{ user.title || "-" }}</td>
+              <td class="py-3">
+                <span
+                  class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium"
+                  :class="{
+                    'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300': user.role === 'owner',
+                    'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300': user.role === 'operations',
+                    'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300': user.role === 'therapist',
+                  }"
+                >
+                  {{ roleMeta[user.role]?.label || user.role }}
+                </span>
+              </td>
+              <td class="py-3 text-right">
+                <div class="flex justify-end gap-2">
+                  <Button variant="ghost" size="sm" @click="openPasswordDialog(user)">
+                    <Key class="h-3.5 w-3.5" />
+                    修改密码
+                  </Button>
+                  <Button variant="ghost" size="sm" :disabled="user.id === auth.user?.id" @click="confirmDelete(user)">
+                    <Trash2 class="h-3.5 w-3.5" />
+                    删除
+                  </Button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </Card>
+
+    <!-- 创建用户对话框 -->
+    <Dialog v-model:open="showCreateDialog" title="创建用户">
+      <form @submit.prevent="handleCreate" class="space-y-4">
+        <div>
+          <Label required>账号</Label>
+          <Input v-model="createForm.account" placeholder="用户登录账号" required />
+        </div>
+        <div>
+          <Label required>密码</Label>
+          <Input v-model="createForm.password" type="password" placeholder="至少 6 位" required />
+        </div>
+        <div>
+          <Label required>姓名</Label>
+          <Input v-model="createForm.name" placeholder="真实姓名" required />
+        </div>
+        <div>
+          <Label>职位</Label>
+          <Input v-model="createForm.title" placeholder="职位名称（选填）" />
+        </div>
+        <div>
+          <Label required>角色</Label>
+          <select
+            v-model="createForm.role"
+            class="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+          >
+            <option value="owner">{{ roleMeta.owner.label }}</option>
+            <option value="operations">{{ roleMeta.operations.label }}</option>
+            <option value="therapist">{{ roleMeta.therapist.label }}</option>
+          </select>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="ghost" @click="showCreateDialog = false">取消</Button>
+          <Button type="submit" :disabled="creating">{{ creating ? "创建中..." : "创建" }}</Button>
+        </div>
+      </form>
+    </Dialog>
+
+    <!-- 删除确认对话框 -->
+    <Dialog v-model:open="showDeleteDialog" title="删除用户">
+      <p class="text-sm text-muted-foreground">
+        确定要删除用户 <strong class="text-foreground">{{ deletingUser?.name }}</strong> ({{ deletingUser?.account }})
+        吗？此操作不可撤销。
+      </p>
+      <div class="mt-6 flex justify-end gap-2">
+        <Button variant="ghost" @click="showDeleteDialog = false">取消</Button>
+        <Button variant="destructive" :disabled="deleting" @click="handleDelete">
+          {{ deleting ? "删除中..." : "确认删除" }}
+        </Button>
+      </div>
+    </Dialog>
+
+    <!-- 修改密码对话框 -->
+    <Dialog v-model:open="showPasswordDialog" title="修改密码">
+      <form @submit.prevent="handleChangePassword" class="space-y-4">
+        <p class="text-sm text-muted-foreground">
+          正在为用户 <strong class="text-foreground">{{ changingPasswordUser?.name }}</strong> 修改密码
+        </p>
+        <div>
+          <Label required>新密码</Label>
+          <Input v-model="newPassword" type="password" placeholder="至少 6 位" required />
+        </div>
+        <div>
+          <Label required>确认密码</Label>
+          <Input v-model="confirmPassword" type="password" placeholder="再次输入新密码" required />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="ghost" @click="showPasswordDialog = false">取消</Button>
+          <Button type="submit" :disabled="changingPassword">
+            {{ changingPassword ? "修改中..." : "确认修改" }}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   </div>
 </template>
