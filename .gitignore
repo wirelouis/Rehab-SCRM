@@ -6,6 +6,11 @@ coverage/
 .env
 .env.local
 
+# SQLite databases (only keep JSON as source of truth for now)
+*.db
+*.db-shm
+*.db-wal
+
 # Husky internals (the hooks themselves are tracked)
 .husky/_/
 
