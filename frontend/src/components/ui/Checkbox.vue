@@ -29,6 +29,6 @@ function toggle() {
     "
     @click="toggle"
   >
-    <Check v-if="modelValue" class="h-3 w-3" stroke-width="3" />
+    <Check v-if="modelValue" class="h-3 w-3 animate-scale-in" stroke-width="3" />
   </button>
 </template>

@@ -76,27 +76,37 @@ function logout() {
     aria-label="主导航"
   >
     <div class="flex h-16 items-center justify-between border-b border-border px-4">
-      <div v-if="!collapsed" class="flex min-w-0 items-center gap-3">
+      <Transition
+        enter-active-class="transition-opacity duration-150"
+        enter-from-class="opacity-0"
+        leave-active-class="transition-opacity duration-150"
+        leave-to-class="opacity-0"
+        mode="out-in"
+      >
+        <div v-if="!collapsed" class="flex min-w-0 items-center gap-3">
+          <div
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-brand-foreground font-bold text-base"
+            aria-hidden="true"
+          >
+            R
+          </div>
+          <div class="min-w-0">
+            <div class="truncate text-sm font-medium text-foreground leading-snug">
+              {{ workspace.meta.clinicName.slice(0, 6) || "Rehab" }}
+            </div>
+            <div class="truncate text-[11px] text-muted-foreground leading-relaxed">
+              {{ workspace.meta.branchName }}
+            </div>
+          </div>
+        </div>
         <div
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-brand-foreground font-bold text-base"
+          v-else
+          class="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-brand-foreground font-bold text-base"
           aria-hidden="true"
         >
           R
         </div>
-        <div class="min-w-0">
-          <div class="truncate text-sm font-medium text-foreground leading-snug">
-            {{ workspace.meta.clinicName.slice(0, 6) || "Rehab" }}
-          </div>
-          <div class="truncate text-[11px] text-muted-foreground leading-relaxed">{{ workspace.meta.branchName }}</div>
-        </div>
-      </div>
-      <div
-        v-else
-        class="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-brand-foreground font-bold text-base"
-        aria-hidden="true"
-      >
-        R
-      </div>
+      </Transition>
 
       <!-- 桌面：折叠开关 -->
       <button
@@ -142,31 +152,39 @@ function logout() {
     </nav>
 
     <div class="border-t border-border p-4">
-      <div v-if="!collapsed" class="space-y-3">
-        <div class="rounded-xl bg-muted/40 p-4 transition-colors duration-200 hover:bg-muted/60">
-          <div class="text-sm font-medium text-foreground">{{ auth.user?.name }}</div>
-          <div class="mt-1 text-xs text-muted-foreground leading-relaxed">
-            {{ auth.user?.title }} · {{ auth.role ? roleMeta[auth.role].label : "" }}
+      <Transition
+        enter-active-class="transition-opacity duration-150"
+        enter-from-class="opacity-0"
+        leave-active-class="transition-opacity duration-150"
+        leave-to-class="opacity-0"
+        mode="out-in"
+      >
+        <div v-if="!collapsed" class="space-y-3">
+          <div class="rounded-xl bg-muted/40 p-4 transition-colors duration-200 hover:bg-muted/60">
+            <div class="text-sm font-medium text-foreground">{{ auth.user?.name }}</div>
+            <div class="mt-1 text-xs text-muted-foreground leading-relaxed">
+              {{ auth.user?.title }} · {{ auth.role ? roleMeta[auth.role].label : "" }}
+            </div>
           </div>
+          <button
+            type="button"
+            class="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-muted-foreground transition-colors duration-200 hover:bg-destructive/10 hover:text-destructive"
+            @click="logout"
+          >
+            <LogOut class="h-3.5 w-3.5" aria-hidden="true" />
+            退出登录
+          </button>
         </div>
         <button
+          v-else
           type="button"
-          class="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-muted-foreground transition-colors duration-200 hover:bg-destructive/10 hover:text-destructive"
+          class="mx-auto flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors duration-200 hover:bg-destructive/10 hover:text-destructive"
+          aria-label="退出登录"
           @click="logout"
         >
-          <LogOut class="h-3.5 w-3.5" aria-hidden="true" />
-          退出登录
+          <LogOut class="h-4 w-4" aria-hidden="true" />
         </button>
-      </div>
-      <button
-        v-else
-        type="button"
-        class="mx-auto flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors duration-200 hover:bg-destructive/10 hover:text-destructive"
-        aria-label="退出登录"
-        @click="logout"
-      >
-        <LogOut class="h-4 w-4" aria-hidden="true" />
-      </button>
+      </Transition>
     </div>
   </aside>
 </template>

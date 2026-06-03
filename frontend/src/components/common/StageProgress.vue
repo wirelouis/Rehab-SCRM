@@ -17,7 +17,7 @@ const rows = computed(() =>
 
 <template>
   <div class="space-y-3">
-    <div v-for="row in rows" :key="row.stage" class="space-y-1.5">
+    <div v-for="(row, index) in rows" :key="row.stage" class="space-y-1.5">
       <div class="flex items-baseline justify-between text-xs">
         <span class="font-medium text-foreground">{{ row.stage }}</span>
         <span class="text-muted-foreground">{{ row.count }} 人 · {{ row.ratio }}%</span>
@@ -25,7 +25,7 @@ const rows = computed(() =>
       <div class="h-2 w-full overflow-hidden rounded-full bg-muted">
         <div
           class="h-full rounded-full bg-brand transition-[width]"
-          :style="{ width: Math.max(row.ratio, row.count > 0 ? 4 : 0) + '%' }"
+          :style="{ width: Math.max(row.ratio, row.count > 0 ? 4 : 0) + '%', transitionDelay: index * 50 + 'ms' }"
         />
       </div>
     </div>

@@ -32,14 +32,14 @@ const current = computed(() => ui.themeMode);
       :title="opt.label"
       :class="
         cn(
-          'flex h-7 w-7 items-center justify-center rounded-md transition-colors',
+          'flex h-7 w-7 items-center justify-center rounded-md transition-colors active:scale-95',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           current === opt.mode ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
         )
       "
       @click="ui.setThemeMode(opt.mode)"
     >
-      <component :is="opt.icon" class="h-3.5 w-3.5" aria-hidden="true" />
+      <component :is="opt.icon" class="h-3.5 w-3.5 transition-all" aria-hidden="true" />
     </button>
   </div>
 </template>

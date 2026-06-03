@@ -24,10 +24,17 @@ type FilterKey = "today" | "week" | "overdue" | "all" | "done";
 
 const filter = ref<FilterKey>("today");
 const focusId = ref<string>("");
+const isPulsing = ref(false);
 
 onMounted(() => {
   const f = route.query.focus;
-  if (typeof f === "string") focusId.value = f;
+  if (typeof f === "string") {
+    focusId.value = f;
+    isPulsing.value = true;
+    setTimeout(() => {
+      isPulsing.value = false;
+    }, 2000);
+  }
 });
 
 const filters: { key: FilterKey; label: string; getCount: () => number }[] = [
@@ -202,8 +209,9 @@ function gotoCustomer(id: string) {
         :key="task.id"
         :class="
           cn(
-            'p-5 transition-shadow',
+            'p-5 transition-all duration-normal',
             task.id === focusId && 'ring-2 ring-brand ring-offset-2 ring-offset-background',
+            task.id === focusId && isPulsing && 'animate-pulse',
             isSelected(task.id) && 'ring-2 ring-brand/40'
           )
         "

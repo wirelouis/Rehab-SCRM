@@ -40,6 +40,12 @@ const accentBar = computed(() => {
       </div>
       <div v-if="hint" class="mt-6 text-xs text-muted-foreground leading-relaxed">{{ hint }}</div>
     </div>
-    <div :class="['absolute bottom-0 left-0 h-0.5 w-full transition-all duration-normal', accentBar, 'opacity-40']" />
+    <div
+      :class="[
+        'absolute bottom-0 left-0 h-0.5 w-full transition-all duration-normal',
+        accentBar,
+        'opacity-40 group-hover:opacity-100 group-hover:h-1',
+      ]"
+    />
   </Card>
 </template>

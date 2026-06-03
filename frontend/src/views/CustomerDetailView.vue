@@ -205,7 +205,10 @@ async function exportPdf() {
               <div
                 v-for="(s, i) in stageOptions"
                 :key="s"
-                :class="['h-1.5 rounded-full', i <= stageIndex ? 'bg-brand' : 'bg-muted']"
+                :class="[
+                  'h-1.5 rounded-full transition-colors duration-300',
+                  i <= stageIndex ? 'bg-brand' : 'bg-muted',
+                ]"
               />
             </div>
             <div class="grid grid-cols-5 text-[11px] text-muted-foreground">
@@ -320,7 +323,7 @@ async function exportPdf() {
               type="button"
               :class="
                 cn(
-                  'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
+                  'rounded-md px-3 py-1.5 text-xs font-medium transition-all duration-200 active:scale-95',
                   aiTab === tab.key ? 'bg-brand-soft text-brand' : 'text-muted-foreground hover:text-foreground'
                 )
               "

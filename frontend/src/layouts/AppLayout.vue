@@ -64,7 +64,15 @@ onMounted(async () => {
       <Topbar />
       <main id="main-content" class="flex-1 px-4 py-4 sm:px-6 sm:py-6" tabindex="-1">
         <ErrorBoundary>
-          <RouterView />
+          <Transition
+            mode="out-in"
+            enter-active-class="transition-opacity duration-150"
+            leave-active-class="transition-opacity duration-150"
+            enter-from-class="opacity-0"
+            leave-to-class="opacity-0"
+          >
+            <RouterView />
+          </Transition>
         </ErrorBoundary>
       </main>
     </div>

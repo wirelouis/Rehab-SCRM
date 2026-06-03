@@ -4,7 +4,7 @@ import { RotateCcw, Plug, Download, Upload, AlertTriangle } from "lucide-vue-nex
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useUIStore } from "@/stores/ui";
 import { usePermissions } from "@/composables/usePermissions";
-import { permissionCatalog, roleMeta, type Role } from "@/lib/seeds";
+import { permissionCatalog, roleMeta, defaultRolePermissions, type Role } from "@/lib/seeds";
 import { formatDateTime, today } from "@/composables/useDates";
 import { testConnection } from "@/api/ai";
 import Card from "@/components/ui/Card.vue";
@@ -30,7 +30,25 @@ function toggle(permId: string) {
   workspace.toggleRolePermission(selectedRole.value, permId);
 }
 function resetRole() {
-  workspace.resetRolePermissions(selectedRole.value);
+  // Get all permission IDs from the catalog
+  const allPermIds = permissionCatalog.flatMap((group) => group.items.map((item) => item.id));
+
+  // First, disable all permissions immediately for this role
+  const currentPerms = workspace.permissions[selectedRole.value] || [];
+  currentPerms.forEach((permId: string) => {
+    workspace.toggleRolePermission(selectedRole.value, permId);
+  });
+
+  // Then, re-enable them with staggered delays for cascade effect
+  const defaultPerms = defaultRolePermissions[selectedRole.value];
+  defaultPerms.forEach((permId: string, index: number) => {
+    setTimeout(() => {
+      if (!workspace.roleHasPermission(selectedRole.value, permId)) {
+        workspace.toggleRolePermission(selectedRole.value, permId);
+      }
+    }, 30 * index);
+  });
+
   ui.flash(`已恢复${roleMeta[selectedRole.value].label}默认权限`, "success");
 }
 
