@@ -1,9 +1,9 @@
+/* 引入字体 - Inter (英文) + Noto Sans SC (中文) */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600&family=Noto+Sans+SC:wght@200;300;400;500;600;700&display=swap");
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-
-/* 引入字体 - Noto Sans SC (主力) + Inter (英文优化) */
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600&family=Noto+Sans+SC:wght@200;300;400;500;600;700&display=swap");
 
 @layer base {
   :root {
