@@ -113,7 +113,7 @@ function resetData() {
 <template>
   <div class="space-y-6">
     <div>
-      <h1 class="text-2xl font-medium tracking-tight">系统设置</h1>
+      <h1 class="text-2xl font-light tracking-tight">系统设置</h1>
       <p class="mt-1 text-xs text-muted-foreground">角色权限、AI 接入、门店同步与数据管理</p>
     </div>
 

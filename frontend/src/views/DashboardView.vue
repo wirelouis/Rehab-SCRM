@@ -74,7 +74,7 @@ function gotoCustomer(id: string) {
         <p class="text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
           {{ greeting }}，{{ auth.user?.name || "" }}
         </p>
-        <h1 class="mt-3 text-5xl font-light tracking-tight">{{ roleTitle }}</h1>
+        <h1 class="mt-3 text-2xl font-light tracking-tight">{{ roleTitle }}</h1>
       </div>
       <div class="text-xs text-muted-foreground">
         {{

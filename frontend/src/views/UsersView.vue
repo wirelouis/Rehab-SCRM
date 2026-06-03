@@ -143,7 +143,7 @@ onMounted(() => {
   <div class="mx-auto max-w-6xl space-y-6 p-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-medium">用户管理</h1>
+        <h1 class="text-2xl font-light tracking-tight">用户管理</h1>
         <p class="mt-1 text-sm text-muted-foreground">管理系统用户账号、角色和权限</p>
       </div>
       <Button @click="showCreateDialog = true">
