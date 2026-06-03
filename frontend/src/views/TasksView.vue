@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { CheckCircle2, ExternalLink, CalendarClock, X } from "lucide-vue-next";
@@ -134,7 +134,7 @@ function gotoCustomer(id: string) {
 <template>
   <div class="space-y-6">
     <div>
-      <h1 class="text-2xl font-semibold tracking-tight">任务中心</h1>
+      <h1 class="text-2xl font-medium tracking-tight">任务中心</h1>
       <p class="mt-1 text-xs text-muted-foreground">按优先级和截止时间组织今日动作</p>
     </div>
 
@@ -222,7 +222,7 @@ function gotoCustomer(id: string) {
                 <Pill tone="slate">{{ task.type }}</Pill>
                 <Pill v-if="isOverdue(task.dueDate) && task.status === 'open'" tone="danger">已逾期</Pill>
               </div>
-              <h3 class="text-base font-semibold leading-snug">{{ task.title }}</h3>
+              <h3 class="text-base font-medium leading-snug">{{ task.title }}</h3>
               <button
                 type="button"
                 class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-brand"

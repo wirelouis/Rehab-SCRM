@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { cn } from "@/lib/utils";
 const props = defineProps<{ class?: string }>();
-const classes = computed(() => cn("text-base font-semibold leading-snug tracking-tight", props.class));
+const classes = computed(() => cn("text-base font-medium leading-snug tracking-tight", props.class));
 </script>
 
 <template>

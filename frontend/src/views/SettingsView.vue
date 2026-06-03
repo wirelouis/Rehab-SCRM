@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref } from "vue";
 import { RotateCcw, Plug, Download, Upload, AlertTriangle } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -113,7 +113,7 @@ function resetData() {
 <template>
   <div class="space-y-6">
     <div>
-      <h1 class="text-2xl font-semibold tracking-tight">系统设置</h1>
+      <h1 class="text-2xl font-medium tracking-tight">系统设置</h1>
       <p class="mt-1 text-xs text-muted-foreground">角色权限、AI 接入、门店同步与数据管理</p>
     </div>
 
@@ -121,7 +121,7 @@ function resetData() {
     <Card class="p-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 class="text-base font-semibold">角色权限</h3>
+          <h3 class="text-base font-medium">角色权限</h3>
           <p class="mt-1 text-xs text-muted-foreground">
             {{ canManagePermissions ? "选择角色后勾选权限，修改即时生效" : "仅老板账号可编辑权限，当前为只读" }}
           </p>
@@ -163,7 +163,7 @@ function resetData() {
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <div v-for="group in permissionCatalog" :key="group.id" class="rounded-lg border border-border bg-card p-3">
             <div class="mb-2 flex items-center justify-between">
-              <span class="text-xs font-semibold">{{ group.label }}</span>
+              <span class="text-xs font-medium">{{ group.label }}</span>
               <span class="text-[11px] text-muted-foreground">
                 {{ group.items.filter((i) => workspace.roleHasPermission(selectedRole, i.id)).length }}/{{
                   group.items.length
@@ -193,7 +193,7 @@ function resetData() {
     <Card class="p-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 class="text-base font-semibold">AI 接入</h3>
+          <h3 class="text-base font-medium">AI 接入</h3>
           <p class="mt-1 text-xs text-muted-foreground">配置 OpenAI 兼容接口，供客户档案生成内容</p>
         </div>
         <Pill :tone="workspace.data.ai.enabled ? 'ok' : 'slate'">
@@ -242,7 +242,7 @@ function resetData() {
     <Card v-if="canManageSync" class="p-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 class="text-base font-semibold">门店与同步</h3>
+          <h3 class="text-base font-medium">门店与同步</h3>
           <p class="mt-1 text-xs text-muted-foreground">门店基础信息与后端连接配置</p>
         </div>
         <Pill :tone="workspace.sync.backendConnected ? 'ok' : 'slate'">
@@ -295,7 +295,7 @@ function resetData() {
     <Card v-if="isOwner" class="border-[hsl(var(--danger))]/30 p-6">
       <div class="flex items-center gap-2">
         <AlertTriangle class="h-4 w-4 text-[hsl(var(--danger))]" />
-        <h3 class="text-base font-semibold">数据管理</h3>
+        <h3 class="text-base font-medium">数据管理</h3>
       </div>
       <p class="mt-1 text-xs text-muted-foreground">导出备份、导入历史 JSON，或恢复初始化数据</p>
       <div class="mt-4 flex flex-wrap gap-2">

@@ -64,30 +64,30 @@ async function submit() {
 
 <template>
   <div class="grid w-full max-w-5xl gap-8 lg:grid-cols-[1.2fr_1fr]">
-    <div class="hidden flex-col justify-between rounded-2xl border bg-card p-12 shadow-sm lg:flex animate-fade-in">
+    <div class="hidden flex-col justify-between rounded-2xl border bg-card p-12 lg:flex">
       <div class="flex items-center gap-3">
         <div
-          class="flex h-10 w-10 items-center justify-center rounded-xl bg-brand text-brand-foreground font-bold text-base shadow-sm"
+          class="flex h-10 w-10 items-center justify-center rounded-xl bg-brand text-brand-foreground font-bold text-base"
         >
           R
         </div>
-        <span class="text-base font-bold tracking-tight">Rehab SCRM</span>
+        <span class="text-base font-medium tracking-tight">Rehab SCRM</span>
       </div>
       <div class="space-y-6">
-        <h1 class="text-4xl font-bold leading-tight tracking-tight">康复门店的客户管理后台</h1>
+        <h1 class="text-4xl font-light leading-tight tracking-tight">康复门店的客户管理后台</h1>
         <p class="text-base leading-relaxed text-muted-foreground">
           覆盖建档、跟进、续费、风险预警全流程。多角色协作，端到端记录治疗师/运营动作，沉淀客户关系资产。
         </p>
         <ul class="space-y-3 text-sm text-muted-foreground">
-          <li class="flex items-start gap-3 transition-all duration-200 hover:translate-x-1">
+          <li class="flex items-start gap-3 transition-colors">
             <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
             <span class="leading-relaxed">客户档案：症状、目标、阶段、风险一站可见</span>
           </li>
-          <li class="flex items-start gap-3 transition-all duration-200 hover:translate-x-1">
+          <li class="flex items-start gap-3 transition-colors">
             <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
             <span class="leading-relaxed">任务系统：完成即生成下一任务，跟进不断流</span>
           </li>
-          <li class="flex items-start gap-3 transition-all duration-200 hover:translate-x-1">
+          <li class="flex items-start gap-3 transition-colors">
             <span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
             <span class="leading-relaxed">权限矩阵：老板/运营/治疗师各看各的画面</span>
           </li>
@@ -96,9 +96,9 @@ async function submit() {
       <p class="text-xs text-muted-foreground">© 2026 Rehab SCRM</p>
     </div>
 
-    <Card class="p-10 shadow-sm animate-fade-in" style="animation-delay: 100ms">
+    <Card class="p-10">
       <div class="space-y-2">
-        <h2 class="text-2xl font-bold tracking-tight">登录</h2>
+        <h2 class="text-2xl font-light tracking-tight">登录</h2>
         <p class="text-sm text-muted-foreground leading-relaxed">使用门店账号登录工作台</p>
       </div>
 
@@ -140,16 +140,16 @@ async function submit() {
       </form>
 
       <div class="mt-8 space-y-3">
-        <p class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">快速登录（开发种子账号）</p>
+        <p class="text-xs font-medium uppercase tracking-wider text-muted-foreground">快速登录（开发种子账号）</p>
         <div class="grid gap-2">
           <button
             v-for="acc in quickAccounts"
             :key="acc.account"
             type="button"
-            class="flex items-center justify-between rounded-xl border border-border bg-background px-4 py-3 text-left text-sm transition-all duration-200 hover:bg-muted hover:border-muted-foreground/20 hover:shadow-sm"
+            class="flex items-center justify-between rounded-xl border border-border bg-background px-4 py-3 text-left text-sm transition-colors hover:bg-muted hover:border-muted-foreground/20"
             @click="pick(acc.account, acc.password)"
           >
-            <span class="font-semibold">{{ acc.label }}</span>
+            <span class="font-medium">{{ acc.label }}</span>
             <span class="text-xs text-muted-foreground">{{ acc.account }} / {{ acc.password }}</span>
           </button>
         </div>

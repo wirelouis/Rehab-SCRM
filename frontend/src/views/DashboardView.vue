@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -129,7 +129,7 @@ function gotoCustomer(id: string) {
 
         <div v-if="overdueList.length || upcomingList.length" class="mt-6 grid gap-4 sm:grid-cols-2">
           <div v-if="overdueList.length">
-            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-[hsl(var(--danger))]">已逾期</p>
+            <p class="mb-2 text-xs font-medium uppercase tracking-wide text-[hsl(var(--danger))]">已逾期</p>
             <ul class="space-y-1.5">
               <li
                 v-for="task in overdueList"
@@ -143,7 +143,7 @@ function gotoCustomer(id: string) {
             </ul>
           </div>
           <div v-if="upcomingList.length">
-            <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">即将到期</p>
+            <p class="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">即将到期</p>
             <ul class="space-y-1.5">
               <li
                 v-for="task in upcomingList"

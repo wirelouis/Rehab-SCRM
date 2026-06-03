@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref, reactive } from "vue";
 import { useRouter } from "vue-router";
 import { Search, Plus } from "lucide-vue-next";
@@ -177,7 +177,7 @@ function gotoDetail(id: string) {
             客户列表，单击行进入详情
           </caption>
           <thead class="bg-muted/40 text-left sticky top-0 z-10">
-            <tr class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            <tr class="text-xs font-medium uppercase tracking-wider text-muted-foreground">
               <th scope="col" class="px-4 py-3.5">客户</th>
               <th scope="col" class="px-4 py-3.5">阶段</th>
               <th scope="col" class="px-4 py-3.5">状态</th>
