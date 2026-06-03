@@ -71,8 +71,10 @@ function gotoCustomer(id: string) {
   <div class="space-y-6">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <p class="text-xs text-muted-foreground">{{ greeting }}，{{ auth.user?.name || "" }}</p>
-        <h1 class="mt-1 text-2xl font-semibold tracking-tight">{{ roleTitle }}</h1>
+        <p class="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          {{ greeting }}，{{ auth.user?.name || "" }}
+        </p>
+        <h1 class="mt-2 text-3xl font-extrabold tracking-tight">{{ roleTitle }}</h1>
       </div>
       <div class="text-xs text-muted-foreground">
         {{
@@ -93,7 +95,7 @@ function gotoCustomer(id: string) {
     </div>
 
     <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-      <Card class="p-6">
+      <Card class="p-8">
         <SectionHeader title="今日任务" :description="`共 ${workspace.todayTasks.length} 项待处理`">
           <template #actions>
             <Button variant="ghost" size="sm" @click="router.push('/tasks')">查看全部</Button>
@@ -105,11 +107,11 @@ function gotoCustomer(id: string) {
           title="今天没有待办任务"
           description="可以去客户列表里翻翻有没有需要主动联系的人。"
         />
-        <ul v-else class="space-y-2">
+        <ul v-else class="space-y-3">
           <li
             v-for="task in todayList"
             :key="task.id"
-            class="group flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:bg-muted/40"
+            class="group flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm"
             @click="gotoTask(task.id)"
           >
             <div class="min-w-0">
@@ -157,14 +159,14 @@ function gotoCustomer(id: string) {
         </div>
       </Card>
 
-      <Card class="p-6">
+      <Card class="p-8">
         <SectionHeader title="客户阶段分布" description="按阶段查看客户结构" />
         <StageProgress :distribution="workspace.stageDistribution" />
       </Card>
     </div>
 
     <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-      <Card class="p-6">
+      <Card class="p-8">
         <SectionHeader title="近期动态" description="团队最新的操作流" />
         <EmptyState
           v-if="activityList.length === 0"
@@ -175,7 +177,7 @@ function gotoCustomer(id: string) {
           <li
             v-for="item in activityList"
             :key="item.id"
-            class="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-muted/40"
+            class="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 transition-all duration-fast hover:bg-muted/40"
             @click="item.customerId && gotoCustomer(item.customerId)"
           >
             <div class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
@@ -192,14 +194,14 @@ function gotoCustomer(id: string) {
         </ul>
       </Card>
 
-      <Card class="p-6">
+      <Card class="p-8">
         <SectionHeader title="高风险客户" description="需要重点关注" />
         <EmptyState v-if="workspace.highRiskCustomers.length === 0" title="目前无高风险" />
-        <ul v-else class="space-y-2">
+        <ul v-else class="space-y-3">
           <li
             v-for="c in workspace.highRiskCustomers.slice(0, 6)"
             :key="c.id"
-            class="cursor-pointer rounded-lg border border-border bg-card px-3 py-2.5 transition-colors hover:bg-muted/40"
+            class="cursor-pointer rounded-lg border border-border bg-card px-3 py-2.5 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm"
             @click="gotoCustomer(c.id)"
           >
             <div class="flex items-center justify-between gap-2">

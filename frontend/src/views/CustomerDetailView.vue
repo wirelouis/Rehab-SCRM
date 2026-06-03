@@ -175,10 +175,10 @@ async function exportPdf() {
 
     <div class="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
       <div class="space-y-6">
-        <Card class="p-6">
+        <Card class="p-8">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0">
-              <h2 class="text-2xl font-semibold tracking-tight">{{ customer.name }}</h2>
+              <h2 class="font-heading text-3xl font-extrabold tracking-tight">{{ customer.name }}</h2>
               <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <span class="inline-flex items-center gap-1"
                   ><User2 class="h-3.5 w-3.5" />{{ customer.gender }} · {{ customer.age }}岁</span
@@ -233,10 +233,10 @@ async function exportPdf() {
           </div>
         </Card>
 
-        <Card class="p-6">
+        <Card class="p-8">
           <div class="mb-4 flex items-end justify-between gap-3">
             <div>
-              <h3 class="text-base font-semibold">跟进时间线</h3>
+              <h3 class="font-heading text-base font-semibold">跟进时间线</h3>
               <p class="mt-0.5 text-xs text-muted-foreground">共 {{ customer.followups.length }} 条记录</p>
             </div>
           </div>
@@ -282,19 +282,19 @@ async function exportPdf() {
       </div>
 
       <div class="space-y-6">
-        <Card class="p-6">
-          <h3 class="text-base font-semibold">主要问题</h3>
+        <Card class="p-8">
+          <h3 class="font-heading text-base font-semibold">主要问题</h3>
           <p class="mt-2 text-sm leading-relaxed text-muted-foreground">{{ customer.issue || "未填写" }}</p>
-          <h3 class="mt-4 text-base font-semibold">康复目标</h3>
+          <h3 class="mt-4 font-heading text-base font-semibold">康复目标</h3>
           <p class="mt-2 text-sm leading-relaxed text-muted-foreground">{{ customer.goal || "未填写" }}</p>
           <template v-if="customer.summary">
-            <h3 class="mt-4 text-base font-semibold">概况</h3>
+            <h3 class="mt-4 font-heading text-base font-semibold">概况</h3>
             <p class="mt-2 text-sm leading-relaxed text-muted-foreground">{{ customer.summary }}</p>
           </template>
         </Card>
 
-        <Card v-if="customer.tags.length" class="p-6">
-          <h3 class="text-base font-semibold">标签</h3>
+        <Card v-if="customer.tags.length" class="p-8">
+          <h3 class="font-heading text-base font-semibold">标签</h3>
           <div class="mt-3 flex flex-wrap gap-1.5">
             <span
               v-for="t in customer.tags"
@@ -305,9 +305,9 @@ async function exportPdf() {
           </div>
         </Card>
 
-        <Card class="p-6">
+        <Card class="p-8">
           <div class="flex items-center justify-between gap-2">
-            <h3 class="text-base font-semibold">AI 工作台</h3>
+            <h3 class="font-heading text-base font-semibold">AI 工作台</h3>
             <span v-if="customer.ai?.updatedAt" class="text-[11px] text-muted-foreground">
               更新于 {{ formatDateTime(customer.ai.updatedAt) }}
             </span>

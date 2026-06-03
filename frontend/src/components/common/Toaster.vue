@@ -24,8 +24,8 @@ const tones = {
     aria-live="polite"
   >
     <TransitionGroup
-      enter-active-class="transition-all duration-300 ease-spring"
-      leave-active-class="transition-all duration-200 ease-spring"
+      enter-active-class="transition-all duration-200 ease-out"
+      leave-active-class="transition-all duration-150 ease-out"
       enter-from-class="translate-x-full opacity-0 scale-95"
       leave-to-class="translate-x-full opacity-0 scale-95"
     >
@@ -33,7 +33,7 @@ const tones = {
         v-for="flash in ui.flashes"
         :key="flash.id"
         :class="[
-          'pointer-events-auto flex items-start gap-3 rounded-xl border bg-card px-4 py-3.5 shadow-lg backdrop-blur-sm transition-all duration-200 hover:shadow-xl hover:-translate-y-0.5',
+          'pointer-events-auto flex items-start gap-3 rounded-2xl border bg-card px-4 py-3.5 shadow-lg backdrop-blur-sm transition-all duration-fast hover:shadow-xl hover:-translate-y-0.5',
           tones[flash.type],
         ]"
         :role="flash.type === 'danger' ? 'alert' : 'status'"
@@ -42,7 +42,7 @@ const tones = {
         <p class="flex-1 text-sm font-medium leading-relaxed text-foreground">{{ flash.text }}</p>
         <button
           type="button"
-          class="rounded-lg p-1 text-muted-foreground transition-all duration-200 hover:bg-muted-foreground/10 hover:text-foreground hover:scale-110"
+          class="rounded-lg p-1 text-muted-foreground transition-all duration-fast hover:bg-muted-foreground/10 hover:text-foreground hover:scale-110"
           aria-label="关闭通知"
           @click="ui.dismissFlash(flash.id)"
         >

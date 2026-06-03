@@ -140,8 +140,8 @@ function gotoDetail(id: string) {
   <div class="space-y-6">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-semibold tracking-tight">客户管理</h1>
-        <p class="mt-1.5 text-sm text-muted-foreground leading-relaxed">维护客户档案、阶段、风险与跟进节奏</p>
+        <h1 class="text-3xl font-extrabold tracking-tight">客户管理</h1>
+        <p class="mt-2 text-sm text-muted-foreground leading-relaxed">维护客户档案、阶段、风险与跟进节奏</p>
       </div>
       <Button v-permission="'customer_pool.manage'" variant="brand" @click="openNew">
         <Plus class="h-4 w-4" />
@@ -191,7 +191,7 @@ function gotoDetail(id: string) {
               v-for="(c, index) in filtered"
               :key="c.id"
               :style="{ animationDelay: `${index * 30}ms` }"
-              class="cursor-pointer border-t border-border transition-all duration-200 hover:bg-muted/50 hover:shadow-sm focus-within:bg-muted/60 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 animate-fade-in"
+              class="group relative cursor-pointer border-t border-border transition-all duration-fast hover:bg-muted/50 hover:shadow-sm focus-within:bg-muted/60 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 animate-fade-in"
               tabindex="0"
               role="link"
               :aria-label="`查看客户 ${c.name} 的档案`"
@@ -199,7 +199,10 @@ function gotoDetail(id: string) {
               @keydown.enter="gotoDetail(c.id)"
               @keydown.space.prevent="gotoDetail(c.id)"
             >
-              <td class="px-4 py-3.5 align-top">
+              <td class="relative px-4 py-3.5 align-top">
+                <span
+                  class="absolute left-0 top-1/2 h-0 w-1 -translate-y-1/2 rounded-r-full bg-brand opacity-0 transition-all duration-fast group-hover:h-8 group-hover:opacity-100"
+                />
                 <div class="font-medium text-foreground">{{ c.name }}</div>
                 <div class="mt-1 text-xs text-muted-foreground leading-relaxed">
                   {{ c.gender }} · {{ c.age }}岁 · {{ sanitizePhone(c.phone, maskPhone) }}
