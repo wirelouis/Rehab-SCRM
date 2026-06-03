@@ -140,7 +140,7 @@ function gotoDetail(id: string) {
   <div class="space-y-6">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 class="text-5xl font-light tracking-tight">客户管理</h1>
+        <h1 class="text-2xl font-light tracking-tight">客户管理</h1>
         <p class="mt-3 text-sm text-muted-foreground leading-relaxed">维护客户档案、阶段、风险与跟进节奏</p>
       </div>
       <Button v-permission="'customer_pool.manage'" variant="brand" @click="openNew">
