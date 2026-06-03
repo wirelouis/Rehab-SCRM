@@ -33,7 +33,7 @@ const tones = {
         v-for="flash in ui.flashes"
         :key="flash.id"
         :class="[
-          'pointer-events-auto flex items-start gap-3 rounded-2xl border bg-card px-4 py-3.5 shadow-lg backdrop-blur-sm transition-all duration-fast hover:shadow-xl hover:-translate-y-0.5',
+          'pointer-events-auto flex items-start gap-3 rounded-xl border bg-card px-4 py-3.5 backdrop-blur-sm transition-all duration-normal',
           tones[flash.type],
         ]"
         :role="flash.type === 'danger' ? 'alert' : 'status'"

@@ -71,10 +71,10 @@ function gotoCustomer(id: string) {
   <div class="space-y-6">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <p class="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        <p class="text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
           {{ greeting }}，{{ auth.user?.name || "" }}
         </p>
-        <h1 class="mt-2 text-3xl font-extrabold tracking-tight">{{ roleTitle }}</h1>
+        <h1 class="mt-3 text-5xl font-light tracking-tight">{{ roleTitle }}</h1>
       </div>
       <div class="text-xs text-muted-foreground">
         {{
@@ -95,7 +95,7 @@ function gotoCustomer(id: string) {
     </div>
 
     <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-      <Card class="p-8">
+      <Card class="p-12">
         <SectionHeader title="今日任务" :description="`共 ${workspace.todayTasks.length} 项待处理`">
           <template #actions>
             <Button variant="ghost" size="sm" @click="router.push('/tasks')">查看全部</Button>
@@ -159,14 +159,14 @@ function gotoCustomer(id: string) {
         </div>
       </Card>
 
-      <Card class="p-8">
+      <Card class="p-12">
         <SectionHeader title="客户阶段分布" description="按阶段查看客户结构" />
         <StageProgress :distribution="workspace.stageDistribution" />
       </Card>
     </div>
 
     <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-      <Card class="p-8">
+      <Card class="p-12">
         <SectionHeader title="近期动态" description="团队最新的操作流" />
         <EmptyState
           v-if="activityList.length === 0"
@@ -194,7 +194,7 @@ function gotoCustomer(id: string) {
         </ul>
       </Card>
 
-      <Card class="p-8">
+      <Card class="p-12">
         <SectionHeader title="高风险客户" description="需要重点关注" />
         <EmptyState v-if="workspace.highRiskCustomers.length === 0" title="目前无高风险" />
         <ul v-else class="space-y-3">

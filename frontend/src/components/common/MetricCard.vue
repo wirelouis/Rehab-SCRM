@@ -33,15 +33,13 @@ const accentBar = computed(() => {
 
 <template>
   <Card :class="cn('relative overflow-hidden group', props.class)" hover>
-    <span :class="['absolute left-0 top-0 h-1.5 w-full transition-all duration-normal group-hover:h-2', accentBar]" />
-    <div class="p-8">
-      <div class="text-xs font-bold uppercase tracking-widest text-muted-foreground">{{ label }}</div>
-      <div
-        class="mt-5 font-heading text-4xl font-black tracking-tight text-foreground transition-transform duration-fast group-hover:scale-110"
-      >
+    <div class="p-10">
+      <div class="text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">{{ label }}</div>
+      <div class="mt-8 font-heading text-6xl font-extralight tracking-tight text-foreground">
         {{ value }}
       </div>
-      <div v-if="hint" class="mt-4 text-xs text-muted-foreground leading-relaxed">{{ hint }}</div>
+      <div v-if="hint" class="mt-6 text-xs text-muted-foreground leading-relaxed">{{ hint }}</div>
     </div>
+    <div :class="['absolute bottom-0 left-0 h-0.5 w-full transition-all duration-normal', accentBar, 'opacity-40']" />
   </Card>
 </template>
