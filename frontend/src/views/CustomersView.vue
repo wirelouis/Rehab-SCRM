@@ -141,7 +141,7 @@ function gotoDetail(id: string) {
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="text-2xl font-light tracking-tight">客户管理</h1>
-        <p class="mt-3 text-sm text-muted-foreground leading-relaxed">维护客户档案、阶段、风险与跟进节奏</p>
+        <p class="mt-1 text-sm text-muted-foreground leading-relaxed">维护客户档案、阶段、风险与跟进节奏</p>
       </div>
       <Button v-permission="'customer_pool.manage'" variant="brand" @click="openNew">
         <Plus class="h-4 w-4" />
@@ -190,7 +190,7 @@ function gotoDetail(id: string) {
             <tr
               v-for="(c, index) in filtered"
               :key="c.id"
-              :style="{ animationDelay: `${index * 30}ms` }"
+              :style="{ animationDelay: `${index * 50}ms` }"
               class="cursor-pointer border-t border-border transition-all duration-normal hover:bg-muted/30 focus-within:bg-muted/50 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 active:bg-muted/50 active:scale-[0.998] animate-fade-in"
               tabindex="0"
               role="link"

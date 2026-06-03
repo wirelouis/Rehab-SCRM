@@ -205,10 +205,7 @@ async function exportPdf() {
               <div
                 v-for="(s, i) in stageOptions"
                 :key="s"
-                :class="[
-                  'h-1.5 rounded-full transition-colors duration-300',
-                  i <= stageIndex ? 'bg-brand' : 'bg-muted',
-                ]"
+                :class="['h-2 rounded-full transition-colors duration-300', i <= stageIndex ? 'bg-brand' : 'bg-muted']"
               />
             </div>
             <div class="grid grid-cols-5 text-[11px] text-muted-foreground">
@@ -250,7 +247,12 @@ async function exportPdf() {
             description="点击右上「新增跟进」开始记录。"
           />
           <ol v-else class="space-y-4">
-            <li v-for="f in customer.followups" :key="f.id" class="grid grid-cols-[80px_1fr] gap-4">
+            <li
+              v-for="(f, index) in customer.followups"
+              :key="f.id"
+              class="grid grid-cols-[80px_1fr] gap-4 animate-fade-in-up"
+              :style="{ animationDelay: index * 60 + 'ms' }"
+            >
               <div class="rounded-lg bg-brand-soft px-2.5 py-2 text-center text-xs font-medium text-brand">
                 {{ formatDate(f.date) }}
               </div>

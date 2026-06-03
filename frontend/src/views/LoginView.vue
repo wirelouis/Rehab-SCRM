@@ -146,7 +146,7 @@ async function submit() {
             v-for="acc in quickAccounts"
             :key="acc.account"
             type="button"
-            class="flex items-center justify-between rounded-xl border border-border bg-background px-4 py-3 text-left text-sm transition-colors hover:bg-muted hover:border-muted-foreground/20"
+            class="flex items-center justify-between rounded-xl border border-border bg-background px-4 py-3 text-left text-sm transition-all hover:bg-muted hover:border-muted-foreground/20 active:scale-98"
             @click="pick(acc.account, acc.password)"
           >
             <span class="font-medium">{{ acc.label }}</span>

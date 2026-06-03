@@ -6,7 +6,7 @@ defineProps<{ title?: string; description?: string }>();
 
 <template>
   <div
-    class="flex flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-border bg-muted/30 px-8 py-12 text-center"
+    class="animate-fade-in-up flex flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-border bg-muted/30 px-8 py-12 text-center"
   >
     <div class="rounded-full bg-muted p-4 text-muted-foreground">
       <Inbox class="h-6 w-6" />

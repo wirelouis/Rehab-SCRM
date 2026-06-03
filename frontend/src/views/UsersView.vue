@@ -11,6 +11,7 @@ import Button from "@/components/ui/Button.vue";
 import Input from "@/components/ui/Input.vue";
 import Label from "@/components/ui/Label.vue";
 import Dialog from "@/components/ui/Dialog.vue";
+import Pill from "@/components/common/Pill.vue";
 
 const workspace = useWorkspaceStore();
 const auth = useAuthStore();
@@ -101,6 +102,16 @@ async function handleDelete() {
   }
 }
 
+// 角色色调映射
+function roleTone(role: string): "danger" | "violet" | "slate" {
+  const toneMap: Record<string, "danger" | "violet" | "slate"> = {
+    owner: "danger",
+    operations: "violet",
+    therapist: "slate",
+  };
+  return toneMap[role] || "slate";
+}
+
 // 修改密码
 function openPasswordDialog(user: User) {
   changingPasswordUser.value = user;
@@ -177,16 +188,7 @@ onMounted(() => {
               <td class="py-3">{{ user.name }}</td>
               <td class="py-3 text-sm text-muted-foreground">{{ user.title || "-" }}</td>
               <td class="py-3">
-                <span
-                  class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium"
-                  :class="{
-                    'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300': user.role === 'owner',
-                    'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300': user.role === 'operations',
-                    'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300': user.role === 'therapist',
-                  }"
-                >
-                  {{ roleMeta[user.role]?.label || user.role }}
-                </span>
+                <Pill :tone="roleTone(user.role)">{{ roleMeta[user.role]?.label }}</Pill>
               </td>
               <td class="py-3 text-right">
                 <div class="flex justify-end gap-2">
