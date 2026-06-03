@@ -104,7 +104,7 @@ const panelClass = computed(() =>
       >
         <header class="flex items-start justify-between gap-3 border-b border-border px-6 py-4">
           <div class="min-w-0">
-            <h3 v-if="title" class="text-base font-semibold leading-tight">{{ title }}</h3>
+            <h3 v-if="title" class="text-base font-medium leading-tight">{{ title }}</h3>
             <p v-if="description" class="mt-1 text-xs text-muted-foreground">{{ description }}</p>
           </div>
           <button

@@ -43,7 +43,7 @@ function permLabelsForRole(role: Role): string[] {
 <template>
   <div class="space-y-6">
     <div>
-      <h1 class="text-2xl font-semibold tracking-tight">经营分析</h1>
+      <h1 class="text-2xl font-light tracking-tight">经营分析</h1>
       <p class="mt-1 text-xs text-muted-foreground">门店客户结构、阶段推进与团队执行概览</p>
     </div>
 

@@ -35,7 +35,7 @@ defineExpose({ reset });
     <div class="flex items-start gap-3">
       <AlertTriangle class="mt-0.5 h-5 w-5 flex-shrink-0 text-destructive" aria-hidden="true" />
       <div class="flex-1 space-y-2">
-        <h3 class="text-base font-semibold text-destructive">{{ props.title ?? t("errors.boundaryTitle") }}</h3>
+        <h3 class="text-base font-medium text-destructive">{{ props.title ?? t("errors.boundaryTitle") }}</h3>
         <p class="text-muted-foreground">
           {{ props.description ?? t("errors.boundaryDescription") }}
         </p>

@@ -92,7 +92,7 @@ function logout() {
       </div>
       <div
         v-else
-        class="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-brand-foreground font-bold text-base transition-transform duration-200"
+        class="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-brand-foreground font-bold text-base"
         aria-hidden="true"
       >
         R

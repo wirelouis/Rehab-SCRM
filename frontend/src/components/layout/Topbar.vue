@@ -37,7 +37,7 @@ const syncIndicator = computed(() => {
         <Menu class="h-5 w-5" aria-hidden="true" />
       </button>
       <div class="min-w-0">
-        <h1 class="truncate text-base font-semibold tracking-tight text-foreground">{{ pageTitle }}</h1>
+        <h1 class="truncate text-base font-medium tracking-tight text-foreground">{{ pageTitle }}</h1>
         <p v-if="auth.role" class="hidden text-[11px] text-muted-foreground sm:block">
           {{ roleMeta[auth.role].label }} · {{ auth.user?.name }}
         </p>

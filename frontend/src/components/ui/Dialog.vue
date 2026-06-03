@@ -59,7 +59,7 @@ watch(
             >
               <X class="h-4 w-4" />
             </button>
-            <h2 v-if="title" class="mb-4 text-lg font-semibold">{{ title }}</h2>
+            <h2 v-if="title" class="mb-4 text-lg font-medium">{{ title }}</h2>
             <slot />
           </div>
         </Transition>
