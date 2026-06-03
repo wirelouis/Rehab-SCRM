@@ -145,7 +145,7 @@ function gotoCustomer(id: string) {
         type="button"
         :class="
           cn(
-            'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors',
+            'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all duration-150 active:scale-95',
             filter === f.key
               ? 'border-brand bg-brand-soft text-brand'
               : 'border-border bg-card text-muted-foreground hover:bg-muted'

@@ -111,8 +111,12 @@ function gotoCustomer(id: string) {
           <li
             v-for="task in todayList"
             :key="task.id"
-            class="group flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm"
+            class="group flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20"
+            tabindex="0"
+            role="button"
             @click="gotoTask(task.id)"
+            @keydown.enter="gotoTask(task.id)"
+            @keydown.space.prevent="gotoTask(task.id)"
           >
             <div class="min-w-0">
               <div class="flex items-center gap-2">
@@ -134,8 +138,12 @@ function gotoCustomer(id: string) {
               <li
                 v-for="task in overdueList"
                 :key="task.id"
-                class="flex cursor-pointer items-center justify-between rounded-lg bg-[hsl(var(--danger))]/8 px-3 py-2 text-xs hover:bg-[hsl(var(--danger))]/14"
+                class="flex cursor-pointer items-center justify-between rounded-lg bg-[hsl(var(--danger))]/8 px-3 py-2 text-xs transition-all duration-fast hover:bg-[hsl(var(--danger))]/14"
+                tabindex="0"
+                role="button"
                 @click="gotoTask(task.id)"
+                @keydown.enter="gotoTask(task.id)"
+                @keydown.space.prevent="gotoTask(task.id)"
               >
                 <span class="truncate">{{ task.title }}</span>
                 <span class="shrink-0 text-[hsl(var(--danger))]">{{ dueLabel(task.dueDate) }}</span>
@@ -148,8 +156,12 @@ function gotoCustomer(id: string) {
               <li
                 v-for="task in upcomingList"
                 :key="task.id"
-                class="flex cursor-pointer items-center justify-between rounded-lg bg-muted/40 px-3 py-2 text-xs hover:bg-muted"
+                class="flex cursor-pointer items-center justify-between rounded-lg bg-muted/40 px-3 py-2 text-xs transition-all duration-fast hover:bg-muted"
+                tabindex="0"
+                role="button"
                 @click="gotoTask(task.id)"
+                @keydown.enter="gotoTask(task.id)"
+                @keydown.space.prevent="gotoTask(task.id)"
               >
                 <span class="truncate">{{ task.title }}</span>
                 <span class="shrink-0 text-muted-foreground">{{ formatDate(task.dueDate) }}</span>
@@ -175,12 +187,16 @@ function gotoCustomer(id: string) {
         />
         <ul v-else class="space-y-3">
           <li
-            v-for="item in activityList"
+            v-for="(item, index) in activityList"
             :key="item.id"
-            class="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 transition-all duration-fast hover:bg-muted/40"
+            class="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 transition-colors duration-fast hover:bg-muted/40"
+            tabindex="0"
+            role="button"
             @click="item.customerId && gotoCustomer(item.customerId)"
+            @keydown.enter="item.customerId && gotoCustomer(item.customerId)"
+            @keydown.space.prevent="item.customerId && gotoCustomer(item.customerId)"
           >
-            <div class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+            <div class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" :class="index < 3 && 'animate-pulse'" />
             <div class="min-w-0 flex-1">
               <div class="flex items-baseline justify-between gap-2">
                 <span class="truncate text-sm font-medium">{{ item.type }}</span>
@@ -202,7 +218,11 @@ function gotoCustomer(id: string) {
             v-for="c in workspace.highRiskCustomers.slice(0, 6)"
             :key="c.id"
             class="cursor-pointer rounded-lg border border-border bg-card px-3 py-2.5 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm"
+            tabindex="0"
+            role="button"
             @click="gotoCustomer(c.id)"
+            @keydown.enter="gotoCustomer(c.id)"
+            @keydown.space.prevent="gotoCustomer(c.id)"
           >
             <div class="flex items-center justify-between gap-2">
               <span class="font-medium text-sm">{{ c.name }}</span>

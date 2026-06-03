@@ -168,7 +168,11 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="user in users" :key="user.id" class="border-b border-border last:border-0">
+            <tr
+              v-for="user in users"
+              :key="user.id"
+              class="border-b border-border last:border-0 hover:bg-muted/30 transition-colors duration-normal"
+            >
               <td class="py-3 font-mono text-sm">{{ user.account }}</td>
               <td class="py-3">{{ user.name }}</td>
               <td class="py-3 text-sm text-muted-foreground">{{ user.title || "-" }}</td>

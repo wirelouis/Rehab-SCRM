@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { watch } from "vue";
+import { watch, ref, onMounted, onUnmounted, nextTick } from "vue";
 import { X } from "lucide-vue-next";
 
 const props = defineProps<{
@@ -11,18 +11,56 @@ const emit = defineEmits<{
   (e: "update:open", value: boolean): void;
 }>();
 
+const dialogRef = ref<HTMLElement | null>(null);
+const previouslyFocused = ref<HTMLElement | null>(null);
+
 function close() {
   emit("update:open", false);
 }
 
-// 阻止背景滚动
+// Focus trap logic similar to Sheet.vue
+function onKeydown(event: KeyboardEvent) {
+  if (!props.open) return;
+  if (event.key === "Escape") {
+    close();
+    return;
+  }
+  if (event.key === "Tab" && dialogRef.value) {
+    const focusables = dialogRef.value.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    );
+    if (focusables.length === 0) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (event.shiftKey && active === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+}
+
+onMounted(() => window.addEventListener("keydown", onKeydown));
+onUnmounted(() => window.removeEventListener("keydown", onKeydown));
+
+// 阻止背景滚动 + 保存/恢复焦点
 watch(
   () => props.open,
-  (isOpen) => {
+  async (isOpen) => {
     if (isOpen) {
+      previouslyFocused.value = document.activeElement as HTMLElement | null;
       document.body.style.overflow = "hidden";
+      await nextTick();
+      dialogRef.value?.focus();
     } else {
       document.body.style.overflow = "";
+      if (previouslyFocused.value) {
+        previouslyFocused.value.focus();
+        previouslyFocused.value = null;
+      }
     }
   }
 );
@@ -49,17 +87,23 @@ watch(
         >
           <div
             v-if="open"
-            class="relative w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl"
+            ref="dialogRef"
+            class="relative w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl focus:outline-none"
+            role="dialog"
+            aria-modal="true"
+            :aria-labelledby="title ? 'dialog-title' : undefined"
+            tabindex="-1"
             @click.stop
           >
             <button
               type="button"
               class="absolute right-4 top-4 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              aria-label="关闭对话框"
               @click="close"
             >
-              <X class="h-4 w-4" />
+              <X class="h-4 w-4" aria-hidden="true" />
             </button>
-            <h2 v-if="title" class="mb-4 text-lg font-medium">{{ title }}</h2>
+            <h2 v-if="title" id="dialog-title" class="mb-4 text-lg font-medium">{{ title }}</h2>
             <slot />
           </div>
         </Transition>

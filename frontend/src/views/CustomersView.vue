@@ -191,7 +191,7 @@ function gotoDetail(id: string) {
               v-for="(c, index) in filtered"
               :key="c.id"
               :style="{ animationDelay: `${index * 30}ms` }"
-              class="cursor-pointer border-t border-border transition-colors duration-normal hover:bg-muted/30 focus-within:bg-muted/50 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 animate-fade-in"
+              class="cursor-pointer border-t border-border transition-all duration-normal hover:bg-muted/30 focus-within:bg-muted/50 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 active:bg-muted/50 active:scale-[0.998] animate-fade-in"
               tabindex="0"
               role="link"
               :aria-label="`查看客户 ${c.name} 的档案`"
