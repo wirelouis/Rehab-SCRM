@@ -138,7 +138,7 @@ function gotoCustomer(id: string) {
               <li
                 v-for="task in overdueList"
                 :key="task.id"
-                class="flex cursor-pointer items-center justify-between rounded-lg bg-[hsl(var(--danger))]/8 px-3 py-2 text-xs transition-all duration-fast hover:bg-[hsl(var(--danger))]/14"
+                class="flex cursor-pointer items-center justify-between rounded-lg border border-[hsl(var(--danger))]/20 bg-[hsl(var(--danger))]/8 px-3 py-2 text-xs transition-all duration-fast hover:bg-[hsl(var(--danger))]/14 hover:shadow-sm hover:border-[hsl(var(--danger))]/40"
                 tabindex="0"
                 role="button"
                 @click="gotoTask(task.id)"
@@ -156,7 +156,7 @@ function gotoCustomer(id: string) {
               <li
                 v-for="task in upcomingList"
                 :key="task.id"
-                class="flex cursor-pointer items-center justify-between rounded-lg bg-muted/40 px-3 py-2 text-xs transition-all duration-fast hover:bg-muted"
+                class="flex cursor-pointer items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs transition-all duration-fast hover:bg-muted hover:shadow-sm hover:border-muted-foreground/20"
                 tabindex="0"
                 role="button"
                 @click="gotoTask(task.id)"
