@@ -189,7 +189,7 @@ function gotoCustomer(id: string) {
           <li
             v-for="(item, index) in activityList"
             :key="item.id"
-            class="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2 transition-colors duration-fast hover:bg-muted/40"
+            class="flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3 py-2 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20"
             tabindex="0"
             role="button"
             @click="item.customerId && gotoCustomer(item.customerId)"
@@ -217,7 +217,7 @@ function gotoCustomer(id: string) {
           <li
             v-for="c in workspace.highRiskCustomers.slice(0, 6)"
             :key="c.id"
-            class="cursor-pointer rounded-lg border border-border bg-card px-3 py-2.5 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm"
+            class="cursor-pointer rounded-lg border border-border bg-card px-3 py-2.5 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20"
             tabindex="0"
             role="button"
             @click="gotoCustomer(c.id)"
