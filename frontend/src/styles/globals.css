@@ -103,7 +103,12 @@
   }
   body {
     @apply bg-background text-foreground antialiased;
-    font-family: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family:
+      "Inter",
+      "Noto Sans SC",
+      -apple-system,
+      BlinkMacSystemFont,
+      sans-serif;
     font-size: 14px;
     line-height: 1.6;
     text-rendering: optimizeLegibility;
@@ -124,21 +129,33 @@
   /* 优化标题层级 - Light/Extralight + 大字号 */
   h1 {
     @apply text-foreground;
-    font-family: "Noto Sans SC", "Inter", -apple-system, sans-serif;
+    font-family:
+      "Noto Sans SC",
+      "Inter",
+      -apple-system,
+      sans-serif;
     font-weight: 300;
     letter-spacing: -0.03em;
     line-height: 1.1;
   }
   h2 {
     @apply text-foreground;
-    font-family: "Noto Sans SC", "Inter", -apple-system, sans-serif;
+    font-family:
+      "Noto Sans SC",
+      "Inter",
+      -apple-system,
+      sans-serif;
     font-weight: 300;
     letter-spacing: -0.025em;
     line-height: 1.2;
   }
   h3 {
     @apply text-foreground;
-    font-family: "Noto Sans SC", "Inter", -apple-system, sans-serif;
+    font-family:
+      "Noto Sans SC",
+      "Inter",
+      -apple-system,
+      sans-serif;
     font-weight: 400;
     letter-spacing: -0.015em;
     line-height: 1.3;
