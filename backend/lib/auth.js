@@ -5,18 +5,48 @@ const SESSION_TTL = Number(process.env.SESSION_TTL_HOURS || 24) * 3600 * 1000;
 const RATE_WINDOW = 5 * 60 * 1000;
 const RATE_MAX = process.env.NODE_ENV === "test" ? 1000 : 10;
 
-const sessions = new Map();
+// Fallback in-memory storage for when SQLite is unavailable
+const sessionsFallback = new Map();
 const loginAttempts = new Map();
 
 let cleanupTimer = null;
+let dbAvailable = null; // null = unknown, true = available, false = unavailable
+
+function checkDbAvailable() {
+  if (dbAvailable !== null) return dbAvailable;
+  try {
+    const { getDb } = require("./db");
+    const db = getDb();
+    // Try a simple query to verify sessions table exists
+    db.prepare("SELECT COUNT(*) FROM sessions").get();
+    dbAvailable = true;
+    return true;
+  } catch (err) {
+    dbAvailable = false;
+    return false;
+  }
+}
 
 function startCleanup() {
   if (cleanupTimer) return;
   cleanupTimer = setInterval(() => {
     const now = Date.now();
-    for (const [token, session] of sessions) {
-      if (now > session.expiresAt) sessions.delete(token);
+    // Clean up expired sessions
+    if (checkDbAvailable()) {
+      try {
+        const { getDb } = require("./db");
+        const db = getDb();
+        db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now);
+      } catch (err) {
+        // Ignore cleanup errors
+      }
+    } else {
+      // Cleanup fallback Map
+      for (const [token, session] of sessionsFallback) {
+        if (now > session.expiresAt) sessionsFallback.delete(token);
+      }
     }
+    // Clean up rate limit attempts
     for (const [ip, record] of loginAttempts) {
       record.attempts = record.attempts.filter((t) => now - t < RATE_WINDOW);
       if (record.attempts.length === 0) loginAttempts.delete(ip);
@@ -27,35 +57,104 @@ function startCleanup() {
 
 function createSession(userId, workspaceCode) {
   const token = crypto.randomBytes(24).toString("hex");
-  sessions.set(token, {
-    userId,
-    workspaceCode,
-    createdAt: new Date().toISOString(),
-    expiresAt: Date.now() + SESSION_TTL,
-  });
+  const createdAt = new Date().toISOString();
+  const expiresAt = Date.now() + SESSION_TTL;
+
+  if (checkDbAvailable()) {
+    try {
+      const { getDb } = require("./db");
+      const db = getDb();
+      db.prepare(
+        "INSERT INTO sessions (token, user_id, workspace_code, created_at, expires_at) VALUES (?, ?, ?, ?, ?)"
+      ).run(token, userId, workspaceCode, createdAt, expiresAt);
+    } catch (err) {
+      // Fallback to Map
+      dbAvailable = false;
+      sessionsFallback.set(token, { userId, workspaceCode, createdAt, expiresAt });
+    }
+  } else {
+    // Use fallback Map
+    sessionsFallback.set(token, { userId, workspaceCode, createdAt, expiresAt });
+  }
+
   startCleanup();
   return token;
 }
 
 function getSession(token) {
-  const session = sessions.get(token);
+  if (!token) return null;
+
+  if (checkDbAvailable()) {
+    try {
+      const { getDb } = require("./db");
+      const db = getDb();
+      const row = db.prepare("SELECT * FROM sessions WHERE token = ?").get(token);
+      if (!row) return null;
+
+      const now = Date.now();
+      if (now > row.expires_at) {
+        // Expired, delete it
+        db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+        return null;
+      }
+
+      return {
+        userId: row.user_id,
+        workspaceCode: row.workspace_code,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+      };
+    } catch (err) {
+      // Fallback to Map
+      dbAvailable = false;
+    }
+  }
+
+  // Use fallback Map
+  const session = sessionsFallback.get(token);
   if (!session) return null;
   if (Date.now() > session.expiresAt) {
-    sessions.delete(token);
+    sessionsFallback.delete(token);
     return null;
   }
   return session;
 }
 
 function deleteSession(token) {
-  sessions.delete(token);
+  if (!token) return;
+
+  if (checkDbAvailable()) {
+    try {
+      const { getDb } = require("./db");
+      const db = getDb();
+      db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+      return;
+    } catch (err) {
+      dbAvailable = false;
+    }
+  }
+
+  // Use fallback Map
+  sessionsFallback.delete(token);
 }
 
 function revokeUserSessions(userId) {
+  if (checkDbAvailable()) {
+    try {
+      const { getDb } = require("./db");
+      const db = getDb();
+      const result = db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+      return result.changes || 0;
+    } catch (err) {
+      dbAvailable = false;
+    }
+  }
+
+  // Use fallback Map
   let count = 0;
-  for (const [token, session] of sessions) {
+  for (const [token, session] of sessionsFallback) {
     if (session.userId === userId) {
-      sessions.delete(token);
+      sessionsFallback.delete(token);
       count++;
     }
   }

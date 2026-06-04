@@ -13,6 +13,7 @@ function corsHeaders(req) {
   const allowed = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
   return {
     "Access-Control-Allow-Origin": allowed,
+    "Access-Control-Allow-Credentials": "true",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Max-Age": "86400",
@@ -53,6 +54,22 @@ function readJson(req, maxBytes = 5 * 1024 * 1024) {
 function bearerToken(req) {
   const raw = req.headers.authorization || "";
   return raw.startsWith("Bearer ") ? raw.slice(7) : "";
+}
+
+function parseCookies(req) {
+  const raw = req.headers.cookie || "";
+  const cookies = {};
+  raw.split(";").forEach((c) => {
+    const parts = c.trim().split("=");
+    const key = parts[0];
+    const value = parts.slice(1).join("=");
+    if (key) cookies[key] = decodeURIComponent(value || "");
+  });
+  return cookies;
+}
+
+function cookieToken(req) {
+  return parseCookies(req).token || "";
 }
 
 function clientIp(req) {
@@ -116,4 +133,4 @@ function createRouter() {
   return { add, handle };
 }
 
-module.exports = { createRouter, sendJson, readJson, bearerToken, corsHeaders, clientIp };
+module.exports = { createRouter, sendJson, readJson, bearerToken, cookieToken, corsHeaders, clientIp };

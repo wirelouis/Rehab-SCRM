@@ -14,14 +14,14 @@ export interface SessionUser {
 
 export const useAuthStore = defineStore("auth", () => {
   const user = ref<SessionUser | null>(null);
-  const token = ref<string>("");
+  const token = ref<string>(""); // Keep for backward compatibility, but unused
 
-  const isAuthenticated = computed(() => Boolean(user.value && token.value));
+  const isAuthenticated = computed(() => Boolean(user.value));
   const role = computed<Role | null>(() => user.value?.role ?? null);
 
   function setSession(nextUser: SessionUser | null, nextToken: string) {
     user.value = nextUser;
-    token.value = nextToken;
+    token.value = nextToken; // Store token for backward compatibility
   }
 
   function clear() {
@@ -34,9 +34,9 @@ export const useAuthStore = defineStore("auth", () => {
       const cached = localStorage.getItem(AUTH_KEY);
       if (!cached) return;
       const parsed = JSON.parse(cached);
-      if (parsed && parsed.user && parsed.token) {
+      if (parsed && parsed.user) {
         user.value = parsed.user;
-        token.value = parsed.token;
+        // Token no longer stored in localStorage - now in HttpOnly cookie
       }
     } catch {
       /* ignore */
@@ -44,11 +44,12 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   watch(
-    [user, token],
+    user,
     () => {
       try {
-        if (user.value && token.value) {
-          localStorage.setItem(AUTH_KEY, JSON.stringify({ user: user.value, token: token.value }));
+        if (user.value) {
+          // Only store user info, not token
+          localStorage.setItem(AUTH_KEY, JSON.stringify({ user: user.value }));
         } else {
           localStorage.removeItem(AUTH_KEY);
         }

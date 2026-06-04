@@ -1,7 +1,7 @@
 const http = require("http");
 const bcrypt = require("bcryptjs");
 const { log } = require("./lib/logger");
-const { createRouter, sendJson, readJson, bearerToken } = require("./lib/router");
+const { createRouter, sendJson, readJson, bearerToken, cookieToken } = require("./lib/router");
 const store = require("./lib/store");
 const auth = require("./lib/auth");
 const {
@@ -36,7 +36,7 @@ function summary(ws) {
 }
 
 function requireAuth(ctx) {
-  const token = bearerToken(ctx.req);
+  const token = cookieToken(ctx.req) || bearerToken(ctx.req);
   const session = auth.getSession(token);
   if (!session) {
     sendJson(ctx.res, 401, { error: "unauthorized", message: "未登录或会话已过期" }, ctx.req);
@@ -112,6 +112,12 @@ router.add("POST", "/auth/login", async (ctx) => {
   if (!valid) return sendJson(ctx.res, 401, { error: "invalid_credentials", message: "账号或密码错误" }, ctx.req);
 
   const token = auth.createSession(user.id, ws.workspaceCode);
+
+  // Set HttpOnly cookie
+  const isSecure = ctx.req.headers.host && !ctx.req.headers.host.includes("localhost");
+  const cookieValue = `token=${token}; HttpOnly; Path=/; Max-Age=86400; SameSite=Strict${isSecure ? "; Secure" : ""}`;
+  ctx.res.setHeader("Set-Cookie", cookieValue);
+
   audit.record({
     userId: user.id,
     action: "login",
@@ -143,7 +149,10 @@ router.add("GET", "/auth/session", (ctx) => {
 });
 
 router.add("POST", "/auth/logout", (ctx) => {
-  auth.deleteSession(bearerToken(ctx.req));
+  const token = cookieToken(ctx.req) || bearerToken(ctx.req);
+  auth.deleteSession(token);
+  // Clear cookie
+  ctx.res.setHeader("Set-Cookie", "token=; HttpOnly; Path=/; Max-Age=0");
   sendJson(ctx.res, 200, { ok: true }, ctx.req);
 });
 

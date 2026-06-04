@@ -1,5 +1,4 @@
 import { useWorkspaceStore } from "@/stores/workspace";
-import { useAuthStore } from "@/stores/auth";
 
 export class ApiError extends Error {
   status: number;
@@ -22,7 +21,6 @@ function trimSlash(base: string) {
 
 export async function request<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const workspace = useWorkspaceStore();
-  const auth = useAuthStore();
 
   const fallback = (import.meta.env.VITE_API_BASE || "").trim();
   const base = trimSlash(workspace.sync.apiBase || fallback);
@@ -32,11 +30,9 @@ export async function request<T = unknown>(path: string, init: RequestInit = {})
   if (!headers.has("Content-Type") && init.body) {
     headers.set("Content-Type", "application/json");
   }
-  if (auth.token) {
-    headers.set("Authorization", "Bearer " + auth.token);
-  }
 
-  const response = await fetch(base + path, { ...init, headers });
+  // Token now sent via HttpOnly cookie automatically
+  const response = await fetch(base + path, { ...init, headers, credentials: "include" });
   const text = await response.text();
   const payload = text ? safeJson(text) : null;
 

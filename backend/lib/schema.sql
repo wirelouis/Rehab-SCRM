@@ -93,6 +93,20 @@ CREATE TABLE IF NOT EXISTS workspace_meta (
   updated_at TEXT DEFAULT (datetime('now'))
 );
 
+-- Session 表（持久化认证会话）
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  workspace_code TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 索引：sessions
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
 -- 索引：customers
 CREATE INDEX IF NOT EXISTS idx_customers_stage ON customers(stage);
 CREATE INDEX IF NOT EXISTS idx_customers_status ON customers(status);
