@@ -1,5 +1,5 @@
 import { request } from "./client";
-import type { WorkspaceData, Customer, Task, Followup } from "@/stores/workspace";
+import type { WorkspaceData, Customer, Task, Followup, Activity } from "@/stores/workspace";
 
 interface WorkspaceEnvelope {
   workspace: WorkspaceData;
@@ -31,6 +31,20 @@ export function patchMeta(meta: Partial<WorkspaceData["meta"]>) {
     method: "PATCH",
     body: JSON.stringify(meta),
   });
+}
+
+export async function getMeta() {
+  return request<{ meta: WorkspaceData["meta"]; workspaceCode: string }>("/workspace/meta");
+}
+
+export async function getAi() {
+  const result = await request<{ ai: WorkspaceData["ai"] }>("/workspace/ai");
+  return result.ai;
+}
+
+export async function getPermissions() {
+  const result = await request<{ permissions: WorkspaceData["permissions"] }>("/workspace/permissions");
+  return result.permissions;
 }
 
 export function patchAi(ai: Partial<WorkspaceData["ai"]>) {
@@ -141,4 +155,8 @@ export async function completeTask(taskId: string, note?: string): Promise<Task>
     body: JSON.stringify({ note: note || "" }),
   });
   return result.task;
+}
+
+export function listActivities(params: { page?: number; pageSize?: number } = {}) {
+  return request<PaginatedResponse<Activity>>(`/activities${query({ page: params.page, pageSize: params.pageSize })}`);
 }

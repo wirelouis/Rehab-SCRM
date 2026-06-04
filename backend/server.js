@@ -29,6 +29,27 @@ const HOST = process.env.HOST || "127.0.0.1";
 
 const router = createRouter();
 
+function isSecureRequest(req) {
+  const proto = String(req.headers["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim();
+  const host = String(req.headers.host || "");
+  return proto === "https" || (host && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host));
+}
+
+function authCookie(value, req, maxAge = auth.SESSION_TTL_SECONDS) {
+  const secure = isSecureRequest(req) ? "; Secure" : "";
+  return `token=${value}; HttpOnly; Path=/; Max-Age=${maxAge}; SameSite=Strict${secure}`;
+}
+
+function encryptionKeyMissing(ctx, err) {
+  if (err && err.code === "encryption_key_missing") {
+    sendJson(ctx.res, 500, { error: "encryption_key_missing", message: err.message }, ctx.req);
+    return true;
+  }
+  return false;
+}
+
 function summary() {
   const { getDb } = require("./lib/db");
   const db = getDb();
@@ -87,6 +108,21 @@ function getWorkspaceCode() {
   const db = getDb();
   const row = db.prepare("SELECT value FROM workspace_meta WHERE key = 'workspaceCode'").get();
   return row ? row.value : "";
+}
+
+function getWorkspaceMeta() {
+  const { getDb } = require("./lib/db");
+  const db = getDb();
+  const rows = db
+    .prepare(
+      "SELECT key, value FROM workspace_meta WHERE key IN ('clinicName', 'branchName', 'servicePhone', 'address', 'lastSavedAt')"
+    )
+    .all();
+  const meta = { clinicName: "", branchName: "", servicePhone: "", address: "", lastSavedAt: "" };
+  for (const row of rows) {
+    if (Object.prototype.hasOwnProperty.call(meta, row.key)) meta[row.key] = row.value || "";
+  }
+  return meta;
 }
 
 function requirePermission(ctx, session, permId) {
@@ -157,10 +193,7 @@ router.add("POST", "/auth/login", async (ctx) => {
 
   const token = auth.createSession(user.id, workspaceCode);
 
-  // Set HttpOnly cookie
-  const isSecure = ctx.req.headers.host && !ctx.req.headers.host.includes("localhost");
-  const cookieValue = `token=${token}; HttpOnly; Path=/; Max-Age=86400; SameSite=Strict${isSecure ? "; Secure" : ""}`;
-  ctx.res.setHeader("Set-Cookie", cookieValue);
+  ctx.res.setHeader("Set-Cookie", authCookie(token, ctx.req));
 
   audit.record({
     userId: user.id,
@@ -171,8 +204,7 @@ router.add("POST", "/auth/login", async (ctx) => {
     result: "success",
   });
 
-  const ws = refreshWorkspaceMirror();
-  sendJson(ctx.res, 200, { user: sanitizeUser(user), workspace: sanitizeWorkspace(ws), summary: summary() }, ctx.req);
+  sendJson(ctx.res, 200, { user: sanitizeUser(user), summary: summary() }, ctx.req);
 });
 
 router.add("GET", "/auth/session", (ctx) => {
@@ -192,7 +224,7 @@ router.add("POST", "/auth/logout", (ctx) => {
   const token = cookieToken(ctx.req) || bearerToken(ctx.req);
   auth.deleteSession(token);
   // Clear cookie
-  ctx.res.setHeader("Set-Cookie", "token=; HttpOnly; Path=/; Max-Age=0");
+  ctx.res.setHeader("Set-Cookie", authCookie("", ctx.req, 0));
   sendJson(ctx.res, 200, { ok: true }, ctx.req);
 });
 
@@ -210,10 +242,31 @@ router.add("POST", "/auth/verify-password", async (ctx) => {
 router.add("GET", "/workspace", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
+  if (!requirePermission(ctx, session, "sync.manage")) return;
   const ws = refreshWorkspaceMirror();
   ctx.res.setHeader("X-Deprecated", "true");
   ctx.res.setHeader("X-Deprecated-Message", "Use granular APIs: GET /customers, GET /tasks, etc.");
   sendJson(ctx.res, 200, { workspace: sanitizeWorkspace(ws), summary: summary() }, ctx.req);
+});
+
+router.add("GET", "/workspace/meta", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  sendJson(ctx.res, 200, { meta: getWorkspaceMeta(), workspaceCode: getWorkspaceCode() }, ctx.req);
+});
+
+router.add("GET", "/workspace/ai", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const ai = getAiConfig();
+  if (ai.apiKey) ai.apiKey = enc.mask(ai.apiKey);
+  sendJson(ctx.res, 200, { ai }, ctx.req);
+});
+
+router.add("GET", "/workspace/permissions", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  sendJson(ctx.res, 200, { permissions: getPermissions() }, ctx.req);
 });
 
 router.add("POST", "/workspace/sync", async (ctx) => {
@@ -274,7 +327,12 @@ router.add("POST", "/workspace/sync", async (ctx) => {
   if (next.ai && next.ai.apiKey && /^\*+/.test(next.ai.apiKey)) {
     next.ai.apiKey = current.ai?.apiKey || "";
   } else if (next.ai && next.ai.apiKey && !enc.isEncrypted(next.ai.apiKey)) {
-    next.ai.apiKey = enc.encrypt(next.ai.apiKey);
+    try {
+      next.ai.apiKey = enc.encrypt(next.ai.apiKey);
+    } catch (err) {
+      if (encryptionKeyMissing(ctx, err)) return;
+      throw err;
+    }
   }
   store.set(next);
   store.trimActivities();
@@ -723,8 +781,8 @@ router.add("GET", "/activities", (ctx) => {
     id: a.id,
     type: a.type,
     customerId: a.customer_id,
-    userId: a.actor,
-    timestamp: a.date,
+    actor: a.actor,
+    date: a.date,
     content: a.content,
   }));
 
@@ -856,6 +914,7 @@ router.add("DELETE", "/tasks/:id", (ctx) => {
 router.add("PATCH", "/workspace/meta", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
+  if (!requirePermission(ctx, session, "sync.manage")) return;
   const body = await readJson(ctx.req);
   const err = validateMetaPatch(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
@@ -895,7 +954,12 @@ router.add("PATCH", "/workspace/ai", async (ctx) => {
 
   // 加密 API Key
   if (body.apiKey && !enc.isEncrypted(body.apiKey)) {
-    body.apiKey = enc.encrypt(body.apiKey);
+    try {
+      body.apiKey = enc.encrypt(body.apiKey);
+    } catch (err) {
+      if (encryptionKeyMissing(ctx, err)) return;
+      throw err;
+    }
   }
 
   // 更新每个 AI 配置字段

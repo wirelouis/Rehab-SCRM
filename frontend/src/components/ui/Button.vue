@@ -40,7 +40,7 @@ const props = withDefaults(
     loading?: boolean;
     class?: string;
   }>(),
-  { variant: "default", size: "default", type: "button", disabled: false, loading: false }
+  { variant: "default", size: "default", type: "button", disabled: false, loading: false, class: "" }
 );
 
 const classes = computed(() => cn(buttonVariants({ variant: props.variant, size: props.size }), props.class));

@@ -1,10 +1,10 @@
 ﻿<script setup lang="ts">
-import { ref, onMounted } from "vue";
-import { UserPlus, Trash2, Key } from "lucide-vue-next";
+import { ref, computed, onMounted } from "vue";
+import { ChevronLeft, ChevronRight, Key, Search, Trash2, UserPlus } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { useUIStore } from "@/stores/ui";
-import { listUsers, createUser, deleteUser, changePassword, type User, type CreateUserRequest } from "@/api/users";
+import { createUser, deleteUser, changePassword, type User, type CreateUserRequest } from "@/api/users";
 import { roleMeta } from "@/lib/seeds";
 import Card from "@/components/ui/Card.vue";
 import Button from "@/components/ui/Button.vue";
@@ -18,7 +18,16 @@ const auth = useAuthStore();
 const ui = useUIStore();
 
 const users = ref<User[]>([]);
+const totalUsers = ref(0);
+const currentPage = ref(1);
+const pageSize = ref(20);
+const searchKeyword = ref("");
+const roleFilter = ref("all");
 const loading = ref(false);
+
+const totalPages = computed(() => Math.max(1, Math.ceil(totalUsers.value / pageSize.value)));
+const pageStart = computed(() => (totalUsers.value === 0 ? 0 : (currentPage.value - 1) * pageSize.value + 1));
+const pageEnd = computed(() => Math.min(totalUsers.value, currentPage.value * pageSize.value));
 
 // 创建用户
 const showCreateDialog = ref(false);
@@ -48,18 +57,51 @@ async function loadUsers() {
   loading.value = true;
   try {
     if (workspace.sync.backendConnected) {
-      const result = await listUsers({ page: 1, pageSize: 100 });
-      users.value = result.items;
-      workspace.data.users = result.items;
+      await workspace.loadUsersFromBackend({
+        page: currentPage.value,
+        pageSize: pageSize.value,
+        search: searchKeyword.value.trim(),
+        role: roleFilter.value,
+      });
+      users.value = workspace.data.users;
+      totalUsers.value = workspace.remoteLists.users.total;
     } else {
-      users.value = workspace.data.users || [];
+      const keyword = searchKeyword.value.trim().toLowerCase();
+      const filtered = (workspace.data.users || []).filter((user) => {
+        const matchesKeyword =
+          !keyword ||
+          user.account.toLowerCase().includes(keyword) ||
+          user.name.toLowerCase().includes(keyword) ||
+          (user.title || "").toLowerCase().includes(keyword);
+        const matchesRole = roleFilter.value === "all" || user.role === roleFilter.value;
+        return matchesKeyword && matchesRole;
+      });
+      totalUsers.value = filtered.length;
+      users.value = filtered.slice((currentPage.value - 1) * pageSize.value, currentPage.value * pageSize.value);
     }
   } catch (err) {
-    users.value = workspace.data.users || [];
     ui.flash(err instanceof Error ? err.message : "用户列表加载失败", "danger");
   } finally {
     loading.value = false;
   }
+}
+
+async function reloadFirstPage() {
+  currentPage.value = 1;
+  await loadUsers();
+}
+
+async function changePage(nextPage: number) {
+  const normalized = Math.min(Math.max(nextPage, 1), totalPages.value);
+  if (normalized === currentPage.value) return;
+  currentPage.value = normalized;
+  await loadUsers();
+}
+
+async function changePageSize(event: Event) {
+  pageSize.value = Number((event.target as HTMLSelectElement).value);
+  currentPage.value = 1;
+  await loadUsers();
 }
 
 // 创建用户
@@ -74,7 +116,7 @@ async function handleCreate() {
     ui.flash("用户创建成功", "success");
     showCreateDialog.value = false;
     createForm.value = { account: "", password: "", name: "", title: "", role: "therapist" };
-    await loadUsers();
+    await reloadFirstPage();
   } catch (err) {
     ui.flash(err instanceof Error ? err.message : "创建失败", "danger");
   } finally {
@@ -101,6 +143,9 @@ async function handleDelete() {
     showDeleteDialog.value = false;
     deletingUser.value = null;
     await loadUsers();
+    if (users.value.length === 0 && currentPage.value > 1) {
+      await changePage(currentPage.value - 1);
+    }
   } catch (err) {
     ui.flash(err instanceof Error ? err.message : "删除失败", "danger");
   } finally {
@@ -171,6 +216,24 @@ onMounted(() => {
 
     <!-- 用户列表 -->
     <Card class="p-6">
+      <form class="mb-4 grid gap-3 md:grid-cols-[1fr_180px_auto]" @submit.prevent="reloadFirstPage">
+        <Input v-model="searchKeyword" placeholder="搜索账号、姓名或职位" />
+        <select
+          v-model="roleFilter"
+          class="h-10 rounded-lg border border-border bg-card px-3 text-sm text-foreground transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+          @change="reloadFirstPage"
+        >
+          <option value="all">全部角色</option>
+          <option value="owner">{{ roleMeta.owner.label }}</option>
+          <option value="operations">{{ roleMeta.operations.label }}</option>
+          <option value="therapist">{{ roleMeta.therapist.label }}</option>
+        </select>
+        <Button type="submit" :disabled="loading">
+          <Search class="h-4 w-4" />
+          搜索
+        </Button>
+      </form>
+
       <div v-if="loading" class="py-12 text-center text-sm text-muted-foreground">加载中...</div>
       <div v-else-if="users.length === 0" class="py-12 text-center text-sm text-muted-foreground">暂无用户</div>
       <div v-else class="overflow-x-auto">
@@ -211,6 +274,42 @@ onMounted(() => {
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div
+        class="mt-4 flex flex-col gap-3 border-t border-border pt-4 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between"
+      >
+        <div>显示 {{ pageStart }}-{{ pageEnd }} / 共 {{ totalUsers }} 个用户</div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select
+            :value="pageSize"
+            class="h-9 rounded-lg border border-border bg-card px-2 text-sm text-foreground transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+            @change="changePageSize"
+          >
+            <option :value="10">10 条/页</option>
+            <option :value="20">20 条/页</option>
+            <option :value="50">50 条/页</option>
+          </select>
+          <Button
+            variant="ghost"
+            size="sm"
+            :disabled="currentPage <= 1 || loading"
+            @click="changePage(currentPage - 1)"
+          >
+            <ChevronLeft class="h-3.5 w-3.5" />
+            上一页
+          </Button>
+          <span class="min-w-16 text-center">第 {{ currentPage }} / {{ totalPages }} 页</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            :disabled="currentPage >= totalPages || loading"
+            @click="changePage(currentPage + 1)"
+          >
+            下一页
+            <ChevronRight class="h-3.5 w-3.5" />
+          </Button>
+        </div>
       </div>
     </Card>
 

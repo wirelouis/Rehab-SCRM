@@ -9,6 +9,7 @@ const props = withDefaults(
     interactive?: boolean;
   }>(),
   {
+    class: "",
     hover: false,
     interactive: false,
   }

@@ -91,7 +91,90 @@ test.before(async () => {
 
   // 给后端一份隔离的 data dir，避免污染主仓库 workspace.json
   dataDir = dataDirPath;
-  writeTestWorkspace(dataDir);
+  writeTestWorkspace(dataDir, {
+    customers: [
+      {
+        id: "customer-owned",
+        name: "Owned Customer",
+        gender: "女",
+        age: 35,
+        phone: "13800000001",
+        source: "线下",
+        stage: "初诊建档",
+        status: "治疗中",
+        riskLevel: 2,
+        issue: "肩颈",
+        goal: "缓解疼痛",
+        tags: [],
+        operationsOwnerId: TEST_ACCOUNTS.operations.id,
+        therapistId: TEST_ACCOUNTS.therapist.id,
+        packageValue: 0,
+        expectedRenewalValue: 0,
+        lastVisit: "2026-06-01",
+        adherence: "中",
+        intentScore: 60,
+        summary: "",
+        memberMessage: "",
+        teamPlan: "",
+        followups: [],
+      },
+      {
+        id: "customer-other",
+        name: "Other Customer",
+        gender: "男",
+        age: 40,
+        phone: "13800000002",
+        source: "转介绍",
+        stage: "改善期",
+        status: "待跟进",
+        riskLevel: 3,
+        issue: "腰背",
+        goal: "恢复训练",
+        tags: [],
+        operationsOwnerId: TEST_ACCOUNTS.operations.id,
+        therapistId: TEST_ACCOUNTS.owner.id,
+        packageValue: 0,
+        expectedRenewalValue: 0,
+        lastVisit: "2026-06-02",
+        adherence: "中",
+        intentScore: 60,
+        summary: "",
+        memberMessage: "",
+        teamPlan: "",
+        followups: [],
+      },
+    ],
+    tasks: [
+      {
+        id: "task-owned",
+        customerId: "customer-owned",
+        title: "Owned Task",
+        type: "回访",
+        dueDate: "2026-06-04",
+        priority: "medium",
+        status: "open",
+        assignedRole: "therapist",
+        assignedUserId: TEST_ACCOUNTS.therapist.id,
+        note: "",
+        createdAt: "2026-06-04",
+        completedAt: "",
+      },
+      {
+        id: "task-other",
+        customerId: "customer-other",
+        title: "Other Task",
+        type: "回访",
+        dueDate: "2026-06-04",
+        priority: "medium",
+        status: "open",
+        assignedRole: "therapist",
+        assignedUserId: TEST_ACCOUNTS.owner.id,
+        note: "",
+        createdAt: "2026-06-04",
+        completedAt: "",
+      },
+    ],
+  });
   // server.js 直接读 __dirname/data，所以重定向方法是创建一份临时副本？太重。
   // 实际上 backend/data 在 .gitignore 之外的 workspace.json 是种子数据，启动时会自动重建。
   // 这里我们用单独的 PORT，并在测试结束后 kill。
@@ -101,6 +184,7 @@ test.before(async () => {
       ...process.env,
       PORT: String(port),
       HOST: "127.0.0.1",
+      NODE_ENV: "test",
       LOG_LEVEL: "error",
       LOG_TO_FILE: "0",
       DATA_DIR: dataDir,
@@ -179,6 +263,15 @@ test("owner can read audit log (200)", async () => {
   assert.ok(Array.isArray(r.body.items));
 });
 
+test("operations cannot patch workspace meta without sync.manage", async () => {
+  const token = await login(TEST_ACCOUNTS.operations.account, TEST_ACCOUNTS.operations.password);
+  const r = await request("PATCH", "/workspace/meta", {
+    token,
+    body: { clinicName: "越权修改" },
+  });
+  assert.equal(r.status, 403);
+});
+
 test("workspace response masks apiKey and strips passwords", async () => {
   const token = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
   const r = await request("GET", "/workspace", { token });
@@ -190,6 +283,29 @@ test("workspace response masks apiKey and strips passwords", async () => {
   if (r.body.workspace.ai.apiKey) {
     assert.notMatch(r.body.workspace.ai.apiKey, /^enc:/);
   }
+});
+
+test("therapist cannot read legacy full workspace export", async () => {
+  const token = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
+  const r = await request("GET", "/workspace", { token });
+  assert.equal(r.status, 403);
+});
+
+test("therapist granular lists are scoped to assigned data", async () => {
+  const token = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
+  const customers = await request("GET", "/customers?page=1&pageSize=20", { token });
+  assert.equal(customers.status, 200);
+  assert.deepEqual(
+    customers.body.items.map((item) => item.id),
+    ["customer-owned"]
+  );
+
+  const tasks = await request("GET", "/tasks?page=1&pageSize=20", { token });
+  assert.equal(tasks.status, 200);
+  assert.deepEqual(
+    tasks.body.items.map((item) => item.id),
+    ["task-owned"]
+  );
 });
 
 test("ai.test requires ai.generate permission (therapist 403)", async () => {

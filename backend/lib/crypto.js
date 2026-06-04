@@ -5,13 +5,24 @@ const KEY_ENV = "ENCRYPTION_KEY";
 
 function getKey() {
   const hex = process.env[KEY_ENV];
-  if (!hex || hex.length !== 64) return null;
+  if (!hex || hex.length !== 64 || !/^[0-9a-f]+$/i.test(hex)) return null;
   return Buffer.from(hex, "hex");
+}
+
+function requireProductionKey() {
+  if (process.env.NODE_ENV === "production") {
+    const err = new Error("生产环境缺少有效 ENCRYPTION_KEY，不能保存 AI Key");
+    err.code = "encryption_key_missing";
+    throw err;
+  }
 }
 
 function encrypt(plaintext) {
   const key = getKey();
-  if (!key) return plaintext;
+  if (!key) {
+    requireProductionKey();
+    return plaintext;
+  }
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv(ALGO, key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);

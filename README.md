@@ -1,31 +1,64 @@
 # Rehab-SCRM
 
-Rehab-SCRM 是一个面向康复门店的客户关系与任务协作系统，包含 Vue 前端和 Node.js 后端。
+Rehab-SCRM 是一个面向康复门店的客户关系与任务协作系统，包含 Vue 前端、Node.js 后端和 SQLite 数据库。项目默认不内置演示账号、客户、任务、患者信息或手机号样例数据；首次使用必须初始化真实管理员账号。
 
-## 当前状态
+## 运行环境
 
-- 前端：Vue 3、Vite、TypeScript、Pinia、Tailwind。
-- 后端：Node.js 原生 HTTP 服务，SQLite 作为主数据源。
-- 会话：登录只下发 HttpOnly Cookie，前端不保存 token。
-- 数据：生产环境通过初始化脚本创建真实管理员账号；默认代码不再内置客户、任务、随访、活动或患者样例数据。
+推荐版本：
 
-## 本地启动
+| 组件           | 版本               |
+| -------------- | ------------------ |
+| Node.js        | 20 LTS             |
+| npm            | 随 Node.js 20 安装 |
+| Docker         | 生产部署推荐       |
+| Docker Compose | 生产部署推荐       |
 
-首次运行或清空 `backend/data` 后，先在后端目录创建管理员账号：
+Windows PowerShell 如果拦截 `npm.ps1`，请使用 `npm.cmd`。
+
+## 首次本地启动
+
+1. 安装依赖：
+
+```powershell
+cd D:\download\Rehab-SCRM
+npm.cmd install
+
+cd frontend
+npm.cmd install
+
+cd ..\backend
+npm.cmd install
+```
+
+2. 准备本地环境变量：
+
+```powershell
+cd D:\download\Rehab-SCRM
+Copy-Item .env.example .env
+```
+
+本地开发可以保留 `VITE_API_BASE=/api`。如果需要保存 AI Key，请把 `.env` 里的 `ENCRYPTION_KEY` 改成 64 位 hex 字符串：
+
+```powershell
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+3. 初始化第一个管理员：
 
 ```powershell
 cd D:\download\Rehab-SCRM\backend
+npm.cmd install
 node init-admin.js
 ```
 
-先启动后端：
+4. 启动后端：
 
 ```powershell
 cd D:\download\Rehab-SCRM\backend
 npm.cmd run dev
 ```
 
-再启动前端：
+5. 另开一个终端启动前端：
 
 ```powershell
 cd D:\download\Rehab-SCRM\frontend
@@ -40,25 +73,104 @@ http://localhost:5173/
 
 前端开发服务器会把 `/api` 代理到 `http://127.0.0.1:3030`。
 
-## 生产初始化
+## 生产 Docker 部署
 
-生产环境不要使用演示账号。首次部署前，在后端目录运行：
+1. 准备环境变量：
 
-```powershell
-node init-admin.js
+```bash
+cp .env.example .env
 ```
 
-脚本会交互式创建第一个 `owner` 管理员账号，并写入空业务数据工作区。
+必须修改：
+
+| 变量                | 说明                                              |
+| ------------------- | ------------------------------------------------- |
+| `CORS_ORIGINS`      | 改成真实访问域名，例如 `https://scrm.example.com` |
+| `ENCRYPTION_KEY`    | 64 位 hex 字符串，用于加密 AI API Key             |
+| `SESSION_TTL_HOURS` | 会话有效期，默认 24 小时                          |
+
+生成 `ENCRYPTION_KEY`：
+
+```bash
+openssl rand -hex 32
+```
+
+没有 `openssl` 时可以用：
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+2. 配置域名和证书：
+
+编辑 `docker/Caddyfile`，把 `:443` 改成真实域名，例如：
+
+```text
+scrm.example.com {
+```
+
+如果需要 ACME 通知邮箱，取消文件顶部 `email` 注释并填写真实邮箱。
+
+3. 初始化管理员：
+
+生产空数据不能直接启动服务，必须先在容器内创建第一个 owner：
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js
+```
+
+4. 启动服务：
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+5. 查看状态：
+
+```bash
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs -f backend
+```
+
+## 生产数据目录
+
+`docker-compose.prod.yml` 默认把数据写到项目目录下：
+
+| 宿主机目录         | 容器目录              | 内容              |
+| ------------------ | --------------------- | ----------------- |
+| `./data/workspace` | `/app/data`           | SQLite、JSON 镜像 |
+| `./data/logs`      | `/app/data/logs`      | 后端日志          |
+| `./data/snapshots` | `/app/data/snapshots` | 应用快照          |
+| `./data/backups`   | `/backups`            | 每日压缩备份      |
+
+这些目录不要提交到 Git。
+
+## 备份与恢复
+
+生产 compose 内置 `backup` 服务，每天把 `workspace` 和 `snapshots` 打包到 `./data/backups`，默认保留 7 天。
+
+手动备份：
+
+```bash
+tar -czf rehab-scrm-manual-backup.tar.gz -C data workspace snapshots
+```
+
+恢复前请先停服务并备份当前数据：
+
+```bash
+docker compose -f docker-compose.prod.yml down
+tar -xzf rehab-scrm-manual-backup.tar.gz -C data
+docker compose -f docker-compose.prod.yml up -d
+```
 
 ## 常用命令
 
-后端：
+根目录：
 
 ```powershell
-cd backend
-npm.cmd test
 npm.cmd run lint
-npm.cmd run dev
+npm.cmd run test
+npm.cmd run format:check
 ```
 
 前端：
@@ -68,66 +180,57 @@ cd frontend
 npm.cmd run test:unit
 npm.cmd run lint
 npm.cmd run build
-npm.cmd run dev
 ```
 
-如果你在 PowerShell 里遇到 `npm.ps1` 执行策略问题，请使用 `npm.cmd`。
+后端：
 
-## 目录结构
-
-```text
-backend/
-  lib/          数据库、仓储、校验、认证、AI 代理等后端模块
-  tests/        后端测试
-  tools/        JSON 导入导出工具
-  server.js     后端入口
-
-frontend/
-  src/api/      前端 API 封装
-  src/stores/   Pinia 状态
-  src/views/    页面
-  src/components/
+```powershell
+cd backend
+npm.cmd test
+npm.cmd run lint
 ```
 
-## 数据说明
+## 安全和权限约定
 
-后端默认使用：
-
-```text
-backend/data/workspace.db
-backend/data/workspace.json
-```
-
-其中 SQLite 是主数据源，JSON 是镜像和兼容导入导出用途。`backend/data/*` 已被 `.gitignore` 忽略，避免敏感业务数据进入仓库。
-
-测试会使用临时 `DATA_DIR` / `DB_FILE`，不会污染本地业务数据。
-
-## 环境变量
-
-常用后端变量：
-
-| 变量                | 说明                                  |
-| ------------------- | ------------------------------------- |
-| `NODE_ENV`          | 生产环境设置为 `production`           |
-| `PORT`              | 后端端口，默认 `3030`                 |
-| `HOST`              | 监听地址，Docker 中通常设为 `0.0.0.0` |
-| `DATA_DIR`          | 数据目录                              |
-| `DB_FILE`           | SQLite 文件路径                       |
-| `SESSION_TTL_HOURS` | 会话有效期小时数                      |
-| `CORS_ORIGINS`      | 允许跨域来源，逗号分隔                |
-| `ENCRYPTION_KEY`    | AI API Key 加密主密钥                 |
-
-常用前端变量：
-
-| 变量            | 说明                      |
-| --------------- | ------------------------- |
-| `VITE_API_BASE` | API 前缀，本地默认 `/api` |
-| `VITE_APP_NAME` | 应用名称                  |
-
-## 安全约定
-
-- 登录响应不返回 token，只设置 HttpOnly Cookie。
+- 登录响应只设置 HttpOnly Cookie，不返回 token。
 - 前端不保存密码、token 或明文 AI Key。
-- AI Key 由后端加密保存，接口响应只返回掩码。
-- 生产环境应通过 `init-admin.js` 创建真实管理员账号。
-- 不要把 `backend/data`、`.env`、日志或备份文件提交到仓库。
+- AI Key 由后端加密保存；生产环境缺少有效 `ENCRYPTION_KEY` 时不能保存 AI Key。
+- 旧版 `GET /workspace` 和 `POST /workspace/sync` 仅保留给 owner 或具备 `sync.manage` 的迁移场景使用。
+- 普通前端启动使用 `/auth/session`、`/workspace/meta`、`/workspace/ai`、`/workspace/permissions`、`/customers`、`/tasks`、`/activities` 等细粒度接口。
+- 生产 CORS 不默认允许 localhost，必须在 `.env` 的 `CORS_ORIGINS` 写真实域名。
+- 不要提交 `.env`、`backend/data`、`data`、日志、快照或备份文件。
+
+## npm registry 策略
+
+项目级 `.npmrc` 默认使用 npm 官方源，便于 CI 和海外服务器稳定安装。国内网络较慢时，可以在本机临时切换 registry，但提交前请不要把个人 registry 配置写入仓库。
+
+## 常见问题
+
+### 生产容器启动后 backend 退出
+
+常见原因是还没有初始化管理员。先运行：
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js
+```
+
+### 登录后提示未连接后端
+
+检查：
+
+- 后端是否启动。
+- 前端 `VITE_API_BASE` 是否为 `/api`。
+- 反向代理是否把 `/api` 转发到 backend。
+- `CORS_ORIGINS` 是否包含真实访问域名。
+
+### 保存 AI Key 失败
+
+生产环境必须配置 64 位 hex `ENCRYPTION_KEY`。修改 `.env` 后重启后端：
+
+```bash
+docker compose -f docker-compose.prod.yml restart backend
+```
+
+### Git 显示大量未修改文件
+
+仓库已通过 `.gitattributes` 固定文本行尾为 LF。旧工作区如果已经出现行尾噪音，先确认没有真实改动，再重新检出或重新克隆会更干净。

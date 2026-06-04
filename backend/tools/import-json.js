@@ -18,7 +18,6 @@
  */
 
 const fs = require("fs");
-const path = require("path");
 const { getDb } = require("../lib/db");
 const customerRepo = require("../lib/repositories/customerRepo");
 const taskRepo = require("../lib/repositories/taskRepo");

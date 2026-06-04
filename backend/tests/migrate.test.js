@@ -3,16 +3,13 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
-const { migrateFromJSON } = require("../lib/migrate");
 const db = require("../lib/db");
 
 let testDir;
-let originalDataDir;
 
 test.before(() => {
   // 创建临时测试目录
   testDir = fs.mkdtempSync(path.join(os.tmpdir(), "rehab-migrate-test-"));
-  originalDataDir = path.join(__dirname, "..", "data");
 });
 
 test.after(() => {

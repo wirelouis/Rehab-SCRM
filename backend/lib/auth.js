@@ -2,6 +2,7 @@ const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 
 const SESSION_TTL = Number(process.env.SESSION_TTL_HOURS || 24) * 3600 * 1000;
+const SESSION_TTL_SECONDS = Math.floor(SESSION_TTL / 1000);
 const RATE_WINDOW = 5 * 60 * 1000;
 const RATE_MAX = process.env.NODE_ENV === "test" ? 1000 : 10;
 
@@ -21,7 +22,7 @@ function checkDbAvailable() {
     db.prepare("SELECT COUNT(*) FROM sessions").get();
     dbAvailable = true;
     return true;
-  } catch (err) {
+  } catch {
     dbAvailable = false;
     return false;
   }
@@ -37,7 +38,7 @@ function startCleanup() {
         const { getDb } = require("./db");
         const db = getDb();
         db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now);
-      } catch (err) {
+      } catch {
         // Ignore cleanup errors
       }
     } else {
@@ -67,7 +68,7 @@ function createSession(userId, workspaceCode) {
       db.prepare(
         "INSERT INTO sessions (token, user_id, workspace_code, created_at, expires_at) VALUES (?, ?, ?, ?, ?)"
       ).run(token, userId, workspaceCode, createdAt, expiresAt);
-    } catch (err) {
+    } catch {
       // Fallback to Map
       dbAvailable = false;
       sessionsFallback.set(token, { userId, workspaceCode, createdAt, expiresAt });
@@ -104,7 +105,7 @@ function getSession(token) {
         createdAt: row.created_at,
         expiresAt: row.expires_at,
       };
-    } catch (err) {
+    } catch {
       // Fallback to Map
       dbAvailable = false;
     }
@@ -129,7 +130,7 @@ function deleteSession(token) {
       const db = getDb();
       db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
       return;
-    } catch (err) {
+    } catch {
       dbAvailable = false;
     }
   }
@@ -145,7 +146,7 @@ function revokeUserSessions(userId) {
       const db = getDb();
       const result = db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
       return result.changes || 0;
-    } catch (err) {
+    } catch {
       dbAvailable = false;
     }
   }
@@ -206,6 +207,7 @@ async function ensureHashedPasswords(users) {
 }
 
 module.exports = {
+  SESSION_TTL_SECONDS,
   createSession,
   getSession,
   deleteSession,

@@ -11,7 +11,7 @@ const props = withDefaults(
     width?: string;
     class?: string;
   }>(),
-  { width: "min(560px, calc(100vw - 32px))" }
+  { title: "", description: "", width: "min(560px, calc(100vw - 32px))", class: "" }
 );
 
 const emit = defineEmits<{ (e: "update:open", value: boolean): void }>();

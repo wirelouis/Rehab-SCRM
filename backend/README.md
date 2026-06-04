@@ -43,11 +43,14 @@ node init-admin.js
 - `POST /users`：创建用户
 - `GET /customers`：客户列表，支持分页、搜索和筛选
 - `GET /tasks`：任务列表，支持分页、搜索和筛选
+- `GET /workspace/meta`：读取门店信息
+- `GET /workspace/ai`：读取 AI 配置，API Key 只返回掩码
+- `GET /workspace/permissions`：读取权限矩阵
 - `PATCH /workspace/meta`：保存门店信息
 - `PATCH /workspace/ai`：保存 AI 配置
 - `PATCH /workspace/permissions`：保存权限矩阵
-- `GET /workspace`：兼容旧版全量读取
-- `POST /workspace/sync`：兼容旧版全量同步
+- `GET /workspace`：兼容旧版全量读取，仅限 owner 或 `sync.manage`
+- `POST /workspace/sync`：兼容旧版全量同步，仅限 owner 或 `sync.manage`
 
 ## 数据存储
 

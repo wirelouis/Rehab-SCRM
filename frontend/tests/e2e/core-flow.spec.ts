@@ -26,7 +26,9 @@ function seedWorkspace() {
       owner: [
         "analytics.view",
         "customers.view_all",
+        "customer_pool.manage",
         "tasks.view_all",
+        "tasks.execute",
         "permissions.manage",
         "ai.manage",
         "sync.manage",
@@ -103,8 +105,11 @@ async function mockBackend(page: Page) {
   const workspaceState = seedWorkspace();
   let nextCustomerNumber = 1;
 
-  function pageResult<T>(items: T[]) {
-    return { items, total: items.length, page: 1, pageSize: 100 };
+  function pageResult<T>(items: T[], url: URL) {
+    const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get("pageSize")) || 20));
+    const start = (page - 1) * pageSize;
+    return { items: items.slice(start, start + pageSize), total: items.length, page, pageSize };
   }
 
   function filteredTasks(url: URL) {
@@ -148,6 +153,27 @@ async function mockBackend(page: Page) {
           }
     )
   );
+  await page.route("**/workspace/meta", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ meta: workspaceState.meta, workspaceCode: workspaceState.sync.workspaceCode }),
+    })
+  );
+  await page.route("**/workspace/ai", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ai: workspaceState.ai }),
+    })
+  );
+  await page.route("**/workspace/permissions", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ permissions: workspaceState.permissions }),
+    })
+  );
   await page.route("**/workspace", (route) =>
     route.fulfill({
       status: 200,
@@ -182,7 +208,7 @@ async function mockBackend(page: Page) {
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(pageResult(workspaceState.customers)),
+      body: JSON.stringify(pageResult(workspaceState.customers, new URL(route.request().url()))),
     });
   });
   await page.route(/.*\/customers\/([^/]+)\/followups$/, async (route) => {
@@ -222,7 +248,14 @@ async function mockBackend(page: Page) {
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(pageResult(filteredTasks(new URL(route.request().url())))),
+      body: JSON.stringify(pageResult(filteredTasks(new URL(route.request().url())), new URL(route.request().url()))),
+    })
+  );
+  await page.route(/.*\/activities(?:\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(pageResult(workspaceState.activities, new URL(route.request().url()))),
     })
   );
   await page.route(/.*\/tasks\/([^/]+)\/complete$/, (route) => {

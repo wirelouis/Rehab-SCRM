@@ -16,6 +16,8 @@ services:
     build:
       context: .
       dockerfile: docker/backend.Dockerfile
+    env_file:
+      - .env
     expose:
       - "3030"
     environment:

@@ -143,7 +143,6 @@ test("SQLITE_PRIMARY_READ: loads workspace from SQLite", () => {
 
   // 现在模拟 store.js 的 loadFromDatabase()
   // 由于 store.js 是单例，我们需要创建一个隔离的测试版本
-  const dbModule = require("../lib/db");
   const testDbInstance = new Database(dbPath);
 
   // 读取数据

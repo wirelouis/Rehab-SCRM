@@ -61,27 +61,31 @@ function openNew() {
   drawerOpen.value = true;
 }
 
-function submit() {
+async function submit() {
   if (!customer.value) return;
   if (!form.summary.trim()) {
     ui.flash("请填写跟进摘要", "danger");
     return;
   }
-  workspace.addFollowup(
-    customer.value.id,
-    {
-      date: form.date,
-      type: form.type,
-      summary: form.summary.trim(),
-      progress: form.progress.trim(),
-      attention: form.attention.trim(),
-      feeling: form.feeling.trim(),
-      plan: form.plan.trim(),
-    },
-    auth.user?.name || "未知"
-  );
-  drawerOpen.value = false;
-  ui.flash("已新增跟进记录", "success");
+  try {
+    await workspace.addFollowup(
+      customer.value.id,
+      {
+        date: form.date,
+        type: form.type,
+        summary: form.summary.trim(),
+        progress: form.progress.trim(),
+        attention: form.attention.trim(),
+        feeling: form.feeling.trim(),
+        plan: form.plan.trim(),
+      },
+      auth.user?.name || "未知"
+    );
+    drawerOpen.value = false;
+    ui.flash("已新增跟进记录", "success");
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "跟进保存失败，请重试", "danger");
+  }
 }
 
 // --- AI 工作台

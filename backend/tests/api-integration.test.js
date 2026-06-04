@@ -50,7 +50,9 @@ async function login(account = TEST_ACCOUNTS.owner.account, password = TEST_ACCO
   const res = await request("POST", "/auth/login", { body: { account, password } });
   assert.equal(res.status, 200, `login failed: ${JSON.stringify(res.body)}`);
   assert.equal(res.body.token, undefined);
+  assert.equal(res.body.workspace, undefined);
   assert.ok(res.cookie);
+  assert.match(res.cookie, /Max-Age=7200/);
   return res.cookie;
 }
 
@@ -105,6 +107,7 @@ test.before(async () => {
       NODE_ENV: "test",
       LOG_LEVEL: "error",
       LOG_TO_FILE: "0",
+      SESSION_TTL_HOURS: "2",
       DATA_DIR: dataDir,
       DB_FILE: path.join(dataDir, "workspace.db"),
       SQLITE_DUAL_WRITE: "true",
@@ -153,6 +156,23 @@ test("created user is visible from GET /users", async () => {
   assert.equal(list.body.total, 1);
   assert.equal(list.body.items[0].account, "apiuser");
   assert.equal(list.body.items[0].password, undefined);
+});
+
+test("granular workspace config endpoints are readable without full workspace export", async () => {
+  const cookie = await login();
+
+  const meta = await request("GET", "/workspace/meta", { cookie });
+  assert.equal(meta.status, 200);
+  assert.equal(meta.body.workspaceCode, "rehab-test-workspace");
+  assert.equal(meta.body.meta.clinicName, "Rehab SCRM Test");
+
+  const permissions = await request("GET", "/workspace/permissions", { cookie });
+  assert.equal(permissions.status, 200);
+  assert.ok(Array.isArray(permissions.body.permissions.owner));
+
+  const ai = await request("GET", "/workspace/ai", { cookie });
+  assert.equal(ai.status, 200);
+  assert.equal(ai.body.ai.apiKey, "");
 });
 
 test("AI test uses the latest saved AI config", async () => {

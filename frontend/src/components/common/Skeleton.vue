@@ -17,7 +17,7 @@ const props = withDefaults(
     /** 额外 class */
     class?: string;
   }>(),
-  { shape: "line", rounded: true, lines: 1 }
+  { shape: "line", width: undefined, height: undefined, rounded: true, lines: 1, class: "" }
 );
 
 const baseStyle = computed(() => {

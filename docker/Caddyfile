@@ -3,7 +3,7 @@
 # 本地测试可保留 :443，浏览器需要忽略自签证书警告。
 
 {
-	# email your-email@example.com  # 取消注释填入邮箱以启用 ACME
+	# email admin@example.com  # 取消注释并填入真实邮箱以接收证书通知
 	admin off
 	servers {
 		protocols h1 h2 h3

@@ -65,4 +65,5 @@ src/
 - 登录成功后，后端只下发 HttpOnly Cookie。
 - 前端启动时会先恢复本地用户提示信息，再调用 `/auth/session` 校验 Cookie。
 - 前端不保存 token、密码或明文 AI Key。
-- 远程模式下，客户、任务、用户列表通过后端分页/筛选接口加载，Pinia 只保留缓存和派生计算。
+- 远程模式下，启动同步使用 `/workspace/meta`、`/workspace/ai`、`/workspace/permissions`、`/customers`、`/tasks`、`/activities` 等细粒度接口。
+- 客户、任务、用户列表通过后端分页/筛选接口加载，Pinia 只保留缓存和派生计算。

@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed, ref, reactive, watch } from "vue";
 import { useRouter } from "vue-router";
-import { Search, Plus } from "lucide-vue-next";
+import { ChevronLeft, ChevronRight, Search, Plus } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useUIStore } from "@/stores/ui";
 import { useAuthStore } from "@/stores/auth";
@@ -28,9 +28,10 @@ const maskPhone = computed(() => auth.role !== "owner");
 const search = ref("");
 const stageFilter = ref<string>("all");
 const statusFilter = ref<string>("all");
+const page = ref(1);
+const pageSize = 20;
 
-const filtered = computed(() => {
-  if (workspace.sync.backendConnected) return workspace.customers;
+const localFiltered = computed(() => {
   const q = search.value.trim().toLowerCase();
   return workspace.customers.filter((c) => {
     if (stageFilter.value !== "all" && c.stage !== stageFilter.value) return false;
@@ -45,10 +46,24 @@ const filtered = computed(() => {
   });
 });
 
+const totalCustomers = computed(() =>
+  workspace.sync.backendConnected ? workspace.remoteLists.customers.total : localFiltered.value.length
+);
+const totalPages = computed(() => Math.max(1, Math.ceil(totalCustomers.value / pageSize)));
+const displayCustomers = computed(() => {
+  if (workspace.sync.backendConnected) return workspace.customers;
+  const start = (page.value - 1) * pageSize;
+  return localFiltered.value.slice(start, start + pageSize);
+});
+const pageStart = computed(() => (totalCustomers.value === 0 ? 0 : (page.value - 1) * pageSize + 1));
+const pageEnd = computed(() => Math.min(page.value * pageSize, totalCustomers.value));
+
 async function loadRemoteCustomers() {
   if (!workspace.sync.backendConnected) return;
   try {
     await workspace.loadCustomersFromBackend({
+      page: page.value,
+      pageSize,
       search: search.value.trim(),
       stage: stageFilter.value,
       status: statusFilter.value,
@@ -58,13 +73,12 @@ async function loadRemoteCustomers() {
   }
 }
 
-watch(
-  [search, stageFilter, statusFilter, () => workspace.sync.backendConnected],
-  () => {
-    void loadRemoteCustomers();
-  },
-  { immediate: true }
-);
+watch([search, stageFilter, statusFilter], () => {
+  page.value = 1;
+  void loadRemoteCustomers();
+});
+
+watch([page, () => workspace.sync.backendConnected], () => void loadRemoteCustomers(), { immediate: true });
 
 const stageSelectOptions = computed(() => [
   { value: "all", label: "全部阶段" },
@@ -79,6 +93,14 @@ const monthStart = computed(() => today().slice(0, 7));
 const newThisMonth = computed(
   () => workspace.customers.filter((c) => (c.lastVisit || "").startsWith(monthStart.value)).length
 );
+
+function previousPage() {
+  page.value = Math.max(1, page.value - 1);
+}
+
+function nextPage() {
+  page.value = Math.min(totalPages.value, page.value + 1);
+}
 
 // new customer drawer
 const drawerOpen = ref(false);
@@ -126,32 +148,36 @@ async function submitNew() {
     .split(/[,，\s]+/)
     .map((t) => t.trim())
     .filter(Boolean);
-  await workspace.addCustomer({
-    name: form.name.trim(),
-    gender: form.gender,
-    age: Number(form.age) || 0,
-    phone: form.phone.trim(),
-    source: form.source,
-    stage: form.stage,
-    status: form.status,
-    riskLevel: Number(form.riskLevel) || 1,
-    issue: form.issue.trim(),
-    goal: form.goal.trim(),
-    tags,
-    operationsOwnerId: "",
-    therapistId: "",
-    packageValue: 0,
-    expectedRenewalValue: 0,
-    lastVisit: today(),
-    adherence: "中",
-    intentScore: 60,
-    summary: "",
-    memberMessage: "",
-    teamPlan: "",
-  });
-  await loadRemoteCustomers();
-  drawerOpen.value = false;
-  ui.flash("客户已创建", "success");
+  try {
+    await workspace.addCustomer({
+      name: form.name.trim(),
+      gender: form.gender,
+      age: Number(form.age) || 0,
+      phone: form.phone.trim(),
+      source: form.source,
+      stage: form.stage,
+      status: form.status,
+      riskLevel: Number(form.riskLevel) || 1,
+      issue: form.issue.trim(),
+      goal: form.goal.trim(),
+      tags,
+      operationsOwnerId: "",
+      therapistId: "",
+      packageValue: 0,
+      expectedRenewalValue: 0,
+      lastVisit: today(),
+      adherence: "中",
+      intentScore: 60,
+      summary: "",
+      memberMessage: "",
+      teamPlan: "",
+    });
+    await loadRemoteCustomers();
+    drawerOpen.value = false;
+    ui.flash("客户已创建", "success");
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "客户创建失败，请重试", "danger");
+  }
 }
 
 function gotoDetail(id: string) {
@@ -173,7 +199,7 @@ function gotoDetail(id: string) {
     </div>
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <MetricCard label="客户总数" :value="workspace.customers.length" tone="brand" hint="活跃在册客户" />
+      <MetricCard label="客户总数" :value="totalCustomers" tone="brand" hint="当前筛选结果" />
       <MetricCard label="高风险" :value="workspace.highRiskCustomers.length" tone="danger" hint="风险等级 4 及以上" />
       <MetricCard label="待续费" :value="workspace.renewalCustomers.length" tone="warn" hint="处于续费窗口" />
       <MetricCard label="本月新增" :value="newThisMonth" tone="ok" hint="按最近访问估算" />
@@ -191,7 +217,7 @@ function gotoDetail(id: string) {
     </Card>
 
     <Card class="overflow-hidden p-0">
-      <div v-if="filtered.length === 0" class="p-8">
+      <div v-if="displayCustomers.length === 0" class="p-8">
         <EmptyState title="没有匹配的客户" description="试试调整搜索条件或清空筛选项。" />
       </div>
       <div v-else class="overflow-x-auto">
@@ -211,7 +237,7 @@ function gotoDetail(id: string) {
           </thead>
           <tbody>
             <tr
-              v-for="(c, index) in filtered"
+              v-for="(c, index) in displayCustomers"
               :key="c.id"
               :style="{ animationDelay: `${index * 50}ms` }"
               class="cursor-pointer border-t border-border transition-all duration-normal hover:bg-muted/30 focus-within:bg-muted/50 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 active:bg-muted/50 active:scale-[0.998] animate-fade-in"
@@ -254,6 +280,21 @@ function gotoDetail(id: string) {
             </tr>
           </tbody>
         </table>
+      </div>
+      <div
+        v-if="totalCustomers > 0"
+        class="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted-foreground"
+      >
+        <span>第 {{ pageStart }}-{{ pageEnd }} 条，共 {{ totalCustomers }} 条</span>
+        <div class="flex items-center gap-2">
+          <Button size="sm" variant="outline" :disabled="page <= 1" @click="previousPage">
+            <ChevronLeft class="h-3.5 w-3.5" /> 上一页
+          </Button>
+          <span class="min-w-16 text-center">第 {{ page }} / {{ totalPages }} 页</span>
+          <Button size="sm" variant="outline" :disabled="page >= totalPages" @click="nextPage">
+            下一页 <ChevronRight class="h-3.5 w-3.5" />
+          </Button>
+        </div>
       </div>
     </Card>
 

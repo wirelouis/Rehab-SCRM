@@ -65,7 +65,7 @@ function listMigrations() {
   const db = getDb();
   try {
     return db.prepare("SELECT * FROM migrations ORDER BY id").all();
-  } catch (err) {
+  } catch {
     return [];
   }
 }

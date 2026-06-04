@@ -9,7 +9,6 @@
  */
 
 const fs = require("fs");
-const path = require("path");
 const { getDb } = require("../lib/db");
 
 function exportToJson(options = {}) {

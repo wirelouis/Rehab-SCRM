@@ -3,8 +3,6 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 
-// 直接使用项目的 db 模块，不做隔离
-const db = require("../lib/db");
 const Database = require("better-sqlite3");
 
 const TEST_DB = path.join(__dirname, "..", "data", "test-workspace.db");

@@ -26,7 +26,7 @@ const badgeVariants = cva(
 );
 
 type Tone = NonNullable<VariantProps<typeof badgeVariants>["tone"]>;
-const props = withDefaults(defineProps<{ tone?: Tone; class?: string }>(), { tone: "slate" });
+const props = withDefaults(defineProps<{ tone?: Tone; class?: string }>(), { tone: "slate", class: "" });
 const classes = computed(() => cn(badgeVariants({ tone: props.tone }), props.class));
 </script>
 

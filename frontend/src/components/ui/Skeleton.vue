@@ -8,6 +8,7 @@ const props = withDefaults(
     variant?: "default" | "circle" | "text";
   }>(),
   {
+    class: "",
     variant: "default",
   }
 );

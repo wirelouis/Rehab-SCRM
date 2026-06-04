@@ -16,7 +16,7 @@ const props = withDefaults(
     /** 最大值（横向比例条常用 100） */
     max?: number;
   }>(),
-  { horizontal: false, unit: "", height: 200 }
+  { horizontal: false, unit: "", height: 200, max: undefined }
 );
 
 const ui = useUIStore();

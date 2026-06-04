@@ -29,6 +29,7 @@ const pillVariants = cva(
 type Tone = NonNullable<VariantProps<typeof pillVariants>["tone"]>;
 const props = withDefaults(defineProps<{ tone?: Tone; class?: string; interactive?: boolean }>(), {
   tone: "slate",
+  class: "",
   interactive: false,
 });
 

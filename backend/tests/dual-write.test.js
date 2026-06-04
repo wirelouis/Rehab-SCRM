@@ -48,7 +48,6 @@ test("dual-write: store.set() syncs to SQLite", () => {
 
   // 模拟 store.set() 调用（直接调用 syncToDatabase）
   // 这里需要手动初始化 db 和执行 syncToDatabase
-  const dbModule = require("../lib/db");
   const db = new Database(TEST_DB);
   db.pragma("journal_mode = WAL");
   const schemaPath = path.join(__dirname, "..", "lib", "schema.sql");
@@ -129,7 +128,6 @@ test("dual-write: JSON and SQLite stay consistent", () => {
 
   fs.writeFileSync(TEST_JSON, JSON.stringify(workspace, null, 2));
 
-  const dbModule = require("../lib/db");
   const db = new Database(TEST_DB);
   db.pragma("journal_mode = WAL");
   const schemaPath = path.join(__dirname, "..", "lib", "schema.sql");

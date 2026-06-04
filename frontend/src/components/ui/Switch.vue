@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 const props = withDefaults(defineProps<{ modelValue?: boolean; disabled?: boolean; class?: string }>(), {
   modelValue: false,
   disabled: false,
+  class: "",
 });
 const emit = defineEmits<{ (e: "update:modelValue", value: boolean): void }>();
 

@@ -6,18 +6,24 @@ const DEFAULT_ORIGINS = [
   "http://localhost:3030",
   "http://127.0.0.1:3030",
 ];
-const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || "").split(",").filter(Boolean).concat(DEFAULT_ORIGINS);
+const CONFIGURED_ORIGINS = (process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const ALLOWED_ORIGINS =
+  process.env.NODE_ENV === "production" ? CONFIGURED_ORIGINS : CONFIGURED_ORIGINS.concat(DEFAULT_ORIGINS);
 
 function corsHeaders(req) {
   const origin = req.headers.origin || "";
-  const allowed = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
-  return {
-    "Access-Control-Allow-Origin": allowed,
+  const allowed = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  const headers = {
     "Access-Control-Allow-Credentials": "true",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
     "Access-Control-Max-Age": "86400",
   };
+  if (allowed) headers["Access-Control-Allow-Origin"] = allowed;
+  return headers;
 }
 
 function sendJson(res, statusCode, payload, req) {

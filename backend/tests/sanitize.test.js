@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const enc = require("../lib/crypto");
 const { sanitizeUser, sanitizeWorkspace } = require("../lib/sanitize");
 
 test("sanitizeUser strips password and other extra fields", () => {
@@ -57,4 +58,19 @@ test("sanitizeWorkspace masks apiKey", () => {
 test("sanitizeWorkspace handles missing ai/users gracefully", () => {
   const safe = sanitizeWorkspace({ workspaceCode: "ws" });
   assert.deepEqual(safe.users, []);
+});
+
+test("encrypt rejects plaintext AI key in production without ENCRYPTION_KEY", () => {
+  const prevEnv = process.env.NODE_ENV;
+  const prevKey = process.env.ENCRYPTION_KEY;
+  process.env.NODE_ENV = "production";
+  delete process.env.ENCRYPTION_KEY;
+  try {
+    assert.throws(() => enc.encrypt("sk-production-secret"), /ENCRYPTION_KEY/);
+  } finally {
+    if (prevEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = prevEnv;
+    if (prevKey === undefined) delete process.env.ENCRYPTION_KEY;
+    else process.env.ENCRYPTION_KEY = prevKey;
+  }
 });

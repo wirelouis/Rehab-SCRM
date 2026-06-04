@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed, ref, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { CheckCircle2, ExternalLink, CalendarClock, X } from "lucide-vue-next";
+import { CheckCircle2, ExternalLink, CalendarClock, ChevronLeft, ChevronRight, X } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { useUIStore } from "@/stores/ui";
@@ -25,6 +25,8 @@ type FilterKey = "today" | "week" | "overdue" | "all" | "done";
 const filter = ref<FilterKey>("today");
 const focusId = ref<string>("");
 const isPulsing = ref(false);
+const page = ref(1);
+const pageSize = 20;
 
 onMounted(() => {
   void loadRemoteTasks();
@@ -42,6 +44,8 @@ async function loadRemoteTasks() {
   if (!workspace.sync.backendConnected) return;
   try {
     await workspace.loadTasksFromBackend({
+      page: page.value,
+      pageSize,
       filter: filter.value === "all" ? "open" : filter.value,
     });
   } catch {
@@ -69,8 +73,7 @@ const filters: { key: FilterKey; label: string; getCount: () => number }[] = [
   },
 ];
 
-const visibleTasks = computed(() => {
-  if (workspace.sync.backendConnected) return workspace.tasks;
+const localFilteredTasks = computed(() => {
   switch (filter.value) {
     case "today":
       return workspace.todayTasks;
@@ -84,11 +87,22 @@ const visibleTasks = computed(() => {
     case "all":
       return workspace.openTasks;
     case "done":
-      return workspace.tasks.filter((t) => t.status === "done").slice(0, 30);
+      return workspace.tasks.filter((t) => t.status === "done");
     default:
       return workspace.openTasks;
   }
 });
+const totalTasks = computed(() =>
+  workspace.sync.backendConnected ? workspace.remoteLists.tasks.total : localFilteredTasks.value.length
+);
+const totalPages = computed(() => Math.max(1, Math.ceil(totalTasks.value / pageSize)));
+const visibleTasks = computed(() => {
+  if (workspace.sync.backendConnected) return workspace.tasks;
+  const start = (page.value - 1) * pageSize;
+  return localFilteredTasks.value.slice(start, start + pageSize);
+});
+const pageStart = computed(() => (totalTasks.value === 0 ? 0 : (page.value - 1) * pageSize + 1));
+const pageEnd = computed(() => Math.min(page.value * pageSize, totalTasks.value));
 
 // --- 多选 / 批量操作
 const selected = ref<string[]>([]);
@@ -98,6 +112,11 @@ const allSelected = computed(
 );
 
 watch(filter, () => {
+  page.value = 1;
+  selected.value = [];
+  void loadRemoteTasks();
+});
+watch(page, () => {
   selected.value = [];
   void loadRemoteTasks();
 });
@@ -115,12 +134,17 @@ function clearSelection() {
   selected.value = [];
 }
 
-function bulkComplete() {
+async function bulkComplete() {
   const ids = [...selected.value];
   if (!ids.length) return;
-  workspace.completeTasks(ids, auth.user?.name || "未知");
-  ui.flash(`已完成 ${ids.length} 项任务`, "success");
-  clearSelection();
+  try {
+    await workspace.completeTasks(ids, auth.user?.name || "未知");
+    await loadRemoteTasks();
+    ui.flash(`已完成 ${ids.length} 项任务`, "success");
+    clearSelection();
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "任务完成失败，请重试", "danger");
+  }
 }
 function bulkSnooze(days: number) {
   const ids = [...selected.value];
@@ -138,10 +162,27 @@ function priorityLabel(p: string) {
   return { critical: "紧急", high: "高优先", medium: "常规", low: "低优先" }[p] || p;
 }
 
+function filterCount(f: { key: FilterKey; getCount: () => number }) {
+  if (workspace.sync.backendConnected && f.key === filter.value) return workspace.remoteLists.tasks.total;
+  return f.getCount();
+}
+
+function previousPage() {
+  page.value = Math.max(1, page.value - 1);
+}
+
+function nextPage() {
+  page.value = Math.min(totalPages.value, page.value + 1);
+}
+
 async function complete(taskId: string) {
-  await workspace.completeTask(taskId, auth.user?.name || "未知");
-  await loadRemoteTasks();
-  ui.flash("任务已完成", "success");
+  try {
+    await workspace.completeTask(taskId, auth.user?.name || "未知");
+    await loadRemoteTasks();
+    ui.flash("任务已完成", "success");
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "任务完成失败，请重试", "danger");
+  }
 }
 function snooze(taskId: string, days: number) {
   workspace.snoozeTask(taskId, days, auth.user?.name || "未知");
@@ -176,7 +217,7 @@ function gotoCustomer(id: string) {
         @click="filter = f.key"
       >
         {{ f.label }}
-        <span class="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">{{ f.getCount() }}</span>
+        <span class="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">{{ filterCount(f) }}</span>
       </button>
 
       <label
@@ -286,6 +327,22 @@ function gotoCustomer(id: string) {
         </div>
       </Card>
     </TransitionGroup>
+
+    <Card
+      v-if="totalTasks > 0"
+      class="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-muted-foreground"
+    >
+      <span>第 {{ pageStart }}-{{ pageEnd }} 条，共 {{ totalTasks }} 条</span>
+      <div class="flex items-center gap-2">
+        <Button size="sm" variant="outline" :disabled="page <= 1" @click="previousPage">
+          <ChevronLeft class="h-3.5 w-3.5" /> 上一页
+        </Button>
+        <span class="min-w-16 text-center">第 {{ page }} / {{ totalPages }} 页</span>
+        <Button size="sm" variant="outline" :disabled="page >= totalPages" @click="nextPage">
+          下一页 <ChevronRight class="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    </Card>
   </div>
 </template>
 

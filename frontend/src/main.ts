@@ -18,6 +18,9 @@ async function bootstrap() {
   const workspace = useWorkspaceStore();
   workspace.load();
 
+  const ui = useUIStore();
+  ui.bootstrapTheme();
+
   const auth = useAuthStore();
   auth.hydrate();
   const hasSession = await auth.verifySession();
@@ -25,12 +28,10 @@ async function bootstrap() {
     try {
       await workspace.pullFromBackend();
     } catch {
-      workspace.data.sync.backendConnected = false;
+      workspace.data.sync.backendConnected = true;
+      ui.flash("远程数据加载失败，请刷新页面或联系管理员", "danger");
     }
   }
-
-  const ui = useUIStore();
-  ui.bootstrapTheme();
 
   app.use(router);
   app.use(i18n);

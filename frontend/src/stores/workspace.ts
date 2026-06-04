@@ -145,6 +145,8 @@ function buildDefault(): WorkspaceData {
   };
 }
 
+const DEFAULT_REMOTE_PAGE_SIZE = 20;
+
 function priorityRank(priority: Task["priority"]): number {
   const map = { critical: 0, high: 1, medium: 2, low: 3 };
   return map[priority] ?? 4;
@@ -187,9 +189,9 @@ function nextTaskSeed(task: Task, customer: Customer | undefined): Partial<Task>
 export const useWorkspaceStore = defineStore("workspace", () => {
   const data = ref<WorkspaceData>(buildDefault());
   const remoteLists = ref({
-    customers: { total: 0, page: 1, pageSize: 100, loading: false },
-    tasks: { total: 0, page: 1, pageSize: 100, loading: false },
-    users: { total: 0, page: 1, pageSize: 100, loading: false },
+    customers: { total: 0, page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE, loading: false },
+    tasks: { total: 0, page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE, loading: false },
+    users: { total: 0, page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE, loading: false },
   });
 
   function load() {
@@ -270,6 +272,18 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     data.value = { ...buildDefault(), ...next, sync: { ...data.value.sync, ...next.sync } };
   }
 
+  function applyRemoteConfig(next: {
+    meta?: WorkspaceData["meta"];
+    workspaceCode?: string;
+    ai?: WorkspaceData["ai"];
+    permissions?: WorkspaceData["permissions"];
+  }) {
+    if (next.meta) data.value.meta = { ...data.value.meta, ...next.meta };
+    if (next.workspaceCode) data.value.sync.workspaceCode = next.workspaceCode;
+    if (next.ai) data.value.ai = { ...data.value.ai, ...next.ai };
+    if (next.permissions) data.value.permissions = next.permissions;
+  }
+
   async function addCustomer(customer: Omit<Customer, "id" | "followups" | "ai">) {
     // 如果后端已连接，直接调用 API
     if (data.value.sync.backendConnected) {
@@ -288,11 +302,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
         return newCustomer;
       } catch (error) {
         console.error("Failed to create customer via API:", error);
-        // API 失败则继续本地模式
+        throw error;
       }
     }
 
-    // 本地模式或 API 失败后的降级逻辑
+    // 本地模式
     const next: Customer = {
       ...customer,
       id: makeId("customer"),
@@ -315,7 +329,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (!data.value.sync.backendConnected) return false;
     remoteLists.value.customers.loading = true;
     try {
-      const result = await workspaceApi.listCustomers({ page: 1, pageSize: 100, ...params });
+      const result = await workspaceApi.listCustomers({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE, ...params });
       data.value.customers = result.items;
       remoteLists.value.customers = {
         total: result.total,
@@ -333,7 +347,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (!data.value.sync.backendConnected) return false;
     remoteLists.value.tasks.loading = true;
     try {
-      const result = await workspaceApi.listTasks({ page: 1, pageSize: 100, ...params });
+      const result = await workspaceApi.listTasks({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE, ...params });
       data.value.tasks = result.items;
       remoteLists.value.tasks = {
         total: result.total,
@@ -354,7 +368,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     const usersApi = await import("@/api/users");
     remoteLists.value.users.loading = true;
     try {
-      const result = await usersApi.listUsers({ page: 1, pageSize: 100, ...params });
+      const result = await usersApi.listUsers({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE, ...params });
       data.value.users = result.items;
       remoteLists.value.users = {
         total: result.total,
@@ -395,11 +409,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
         return;
       } catch (error) {
         console.error("Failed to add followup via API:", error);
-        // API 失败则继续本地模式
+        throw error;
       }
     }
 
-    // 本地模式或 API 失败后的降级逻辑
+    // 本地模式
     const entry: Followup = { ...followup, id: makeId("followup") };
     customer.followups.unshift(entry);
     customer.lastVisit = followup.date;
@@ -455,11 +469,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
         return;
       } catch (error) {
         console.error("Failed to complete task via API:", error);
-        // API 失败则继续本地模式
+        throw error;
       }
     }
 
-    // 本地模式或 API 失败后的降级逻辑
+    // 本地模式
     task.status = "done";
     task.completedAt = now();
     const customer = customerById(task.customerId);
@@ -505,8 +519,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     });
   }
 
-  function completeTasks(taskIds: string[], actorName: string) {
-    taskIds.forEach((id) => completeTask(id, actorName));
+  async function completeTasks(taskIds: string[], actorName: string) {
+    await Promise.all(taskIds.map((id) => completeTask(id, actorName)));
   }
 
   function snoozeTasks(taskIds: string[], amount: number, actorName: string) {
@@ -678,8 +692,30 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   async function pullFromBackend() {
     try {
-      const remote = await workspaceApi.getWorkspace();
-      replaceAll(remote);
+      const [metaResult, ai, permissions, customerResult, taskResult, activityResult] = await Promise.all([
+        workspaceApi.getMeta(),
+        workspaceApi.getAi(),
+        workspaceApi.getPermissions(),
+        workspaceApi.listCustomers({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE }),
+        workspaceApi.listTasks({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE }),
+        workspaceApi.listActivities({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE }),
+      ]);
+      applyRemoteConfig({ ...metaResult, ai, permissions });
+      data.value.customers = customerResult.items;
+      data.value.tasks = taskResult.items;
+      data.value.activities = activityResult.items;
+      remoteLists.value.customers = {
+        total: customerResult.total,
+        page: customerResult.page,
+        pageSize: customerResult.pageSize,
+        loading: false,
+      };
+      remoteLists.value.tasks = {
+        total: taskResult.total,
+        page: taskResult.page,
+        pageSize: taskResult.pageSize,
+        loading: false,
+      };
       data.value.sync.backendConnected = true;
       data.value.sync.lastSyncedAt = now();
       return true;
