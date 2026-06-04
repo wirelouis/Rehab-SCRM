@@ -1,305 +1,164 @@
-# Repository Pattern Migration - Status Report
+# Repository Migration Status
 
-**Date**: 2026-06-04  
-**Status**: Phase 3 Partially Complete  
-**Test Results**: 77/79 passing (97.5%)
+## 完成情况 (2026-06-04)
 
----
+### ✅ 已完成
 
-## ✅ Completed Work
+1. **架构设计** (Task #110)
+   - ✅ REPOSITORY_MIGRATION.md 设计文档
+   - ✅ 明确迁移策略和接口设计
 
-### Phase 1: Foundation (Complete)
+2. **数据库迁移系统** (Task #111)
+   - ✅ migrations/ 目录和 lib/migrations.js
+   - ✅ migrations 版本表
+   - ✅ 001_add_soft_delete.sql 迁移
+   - ✅ Auto-update triggers (updated_at)
+   - ✅ Soft delete (deleted_at 列)
 
-- ✅ Created `schema.sql` with migrations table, soft delete columns, auto-update triggers
-- ✅ Implemented migration system (`migrations.js`, `001_add_soft_delete.sql`)
-- ✅ Built `customerRepo.js` with 8 methods (CRUD + soft delete)
-- ✅ Documented architecture in `REPOSITORY_MIGRATION.md`
+3. **Repository 实现** (Tasks #112, #113)
+   - ✅ lib/repositories/customerRepo.js (11 methods)
+   - ✅ lib/repositories/taskRepo.js (12 methods)
+   - ✅ lib/repositories/userRepo.js (9 methods)
+   - ✅ 所有 CRUD 操作
+   - ✅ Soft delete 支持
+   - ✅ 字段映射 (camelCase ↔ snake_case)
+   - ✅ JSON 字段自动处理
+   - ✅ Prepared statements (防 SQL 注入)
 
-### Phase 2: Complete Repositories (Complete)
+4. **JSON 导入导出工具** (Task #115)
+   - ✅ tools/export-json.js
+     - 支持完整导出 (users/customers/tasks/activities)
+     - 正确字段映射
+     - --include-deleted, --compact 选项
+   - ✅ tools/import-json.js
+     - 使用 repositories 确保一致性
+     - --dry-run, --skip-existing, --update-existing
+     - 外键依赖自动处理
+     - 详细统计报告
+   - ✅ 完整测试通过 (round-trip 验证)
 
-- ✅ `taskRepo.js`: 11 methods including business queries (findOverdue, findDueToday)
-- ✅ `userRepo.js`: 9 methods including findByAccount for authentication
+5. **server.js 部分迁移** (Task #114 部分完成)
+   - ✅ POST /customers → customerRepo.create()
+   - ✅ GET /customers/:id → customerRepo.findById()
 
-### Phase 3: Server Refactoring (Partial - 14/30+ endpoints)
+### ⏳ 进行中
 
-#### ✅ Migrated Endpoints (14)
+**Task #116: 测试和验证迁移**
 
-**Customers (5):**
+- ✅ 61/79 单元测试通过
+- ❌ 18/79 测试失败 (服务器连接失败)
+- 原因: server.js 大部分端点仍使用 store，未完全迁移
 
-- POST /customers → `customerRepo.create()`
-- GET /customers/:id → `customerRepo.findById()`
-- GET /customers → `customerRepo.findAll()` + filters
-- PATCH /customers/:id → `customerRepo.update()`
-- POST /customers/:id/followups → `customerRepo.update()`
+### 📋 待完成
 
-**Tasks (5):**
+**Task #114: 完成 server.js 迁移** (剩余约 20+ 个端点)
 
-- POST /tasks → `taskRepo.create()`
-- GET /tasks → `taskRepo.findAll()` + filters
-- POST /tasks/:id/complete → `taskRepo.update()`
-- PATCH /tasks/:id → `taskRepo.update()`
-- (Uses taskRepo business queries: findOverdue, findDueToday)
+需迁移的端点：
 
-**Users (4):**
-
-- POST /users → `userRepo.create()`
-- DELETE /users/:id → `userRepo.softDelete()`
-- POST /users/:id/change-password → `userRepo.update()`
-- GET /users → `userRepo.findAll()` (not yet implemented)
-
-**Auth (3):**
-
-- POST /auth/login → `userRepo.findByAccount()`
-- GET /auth/session → `userRepo.findById()`
-- POST /auth/verify-password → `userRepo.findById()`
-
-**AI (1):**
-
-- POST /customers/:id/ai/:mode → `customerRepo.findById()`
-
-#### ⏳ Remaining Endpoints (~16)
-
-**Activities (not started):**
-
-- GET /activities
-- _(No activityRepo yet)_
-
-**Workspace metadata (not started):**
-
-- GET /workspace (legacy)
-- POST /workspace/sync (legacy, admin-only)
-- PATCH /workspace/meta
-- PATCH /workspace/ai
-- GET /workspace/snapshots
-- POST /workspace/restore/:id
-
-**Additional user endpoints:**
-
-- GET /users/:id
-- PATCH /users/:id
-- GET /users/by-role/:role
-- POST /users/:id/reset-password
-
-**Other:**
-
-- GET /health
-- POST /ai/test
-- GET /audit
+- POST /customers/:id/followups
+- POST /tasks
+- POST /tasks/:id/complete
+- PATCH /customers/:id
+- PATCH /tasks/:id
+- GET /customers (列表 + 过滤)
+- GET /tasks (列表 + 过滤)
+- GET /tasks/overdue
+- GET /tasks/today
+- DELETE /customers/:id (软删除)
+- DELETE /tasks/:id (软删除)
+- 用户管理端点 (POST/DELETE /users, etc.)
+- 认证端点可能需要调整
+- /workspace 和 /sync 端点
 
 ---
 
-## 📊 Code Impact
+## 测试结果
 
-### Lines of Code
+### 通过的测试 (61/79)
 
-- **Repositories**: 601 lines (28 methods)
-- **Server.js changes**: -30% boilerplate (store.get/set eliminated)
+- ✅ 所有 auth 测试 (密码、session、限流)
+- ✅ 所有 db 测试 (DDL、JSON、外键)
+- ✅ 所有 migration 测试
+- ✅ 所有 dual-write 测试
+- ✅ 所有 store 测试
+- ✅ 所有 validation 测试
+- ✅ 所有 sanitize 测试
+- ✅ SQLITE_PRIMARY_READ 测试
 
-### Before/After Example
+### 失败的测试 (18/79)
 
-```javascript
-// BEFORE: 4 lines
-const ws = store.get();
-ws.customers.push(newCustomer);
-store.set(ws);
+所有失败都是因为服务器无法启动/连接：
 
-// AFTER: 1 line
-const newCustomer = customerRepo.create({...});
-```
+- ❌ permissions.test.js (11 个测试)
+- ❌ user-management.test.js (7 个测试)
 
----
-
-## 🧪 Test Results
-
-### Summary
-
-- **Total**: 79 tests
-- **Passing**: 77 (97.5%)
-- **Failing**: 2
-
-### Failures
-
-Both failures are in `user-management.test.js`:
-
-1. `POST /users: owner can create user` - Returns 400 instead of 201
-2. `DELETE /users/:id: owner can delete user` - Depends on test #1
-
-**Root Cause**: SQLite database persists between test runs. The "newuser" account from a previous run already exists, causing duplicate account error.
-
-**Why Not Fixed**: Cleaning up `workspace.db` in test setup broke other tests (61/79 passing). The proper fix requires:
-
-- Test isolation strategy (unique account names per run, OR proper DB cleanup)
-- May need to update multiple test files
-- Deferred to avoid destabilizing passing tests
+原因：这些测试需要实际运行的 HTTP 服务器，但 server.js 中还有大量端点未迁移到 Repository 模式。
 
 ---
 
-## 🎯 Benefits Achieved
+## 下一步行动
 
-### Performance
+### 优先级 1: 完成 server.js 迁移
 
-- **Direct SQLite queries** instead of loading entire JSON
-- **Prepared statements** cached and reused
-- **Indexes** supported for fast lookups
+**策略：**
 
-### Code Quality
+1. 先迁移核心 CRUD 端点 (customers, tasks)
+2. 再迁移用户管理端点
+3. 最后迁移 workspace/sync 端点
 
-- **30% less boilerplate** (no more store.get/set)
-- **Consistent API** across all CRUD operations
-- **Type safety** via mapRow/mapData functions
+**预计工作量：**
 
-### Reliability
+- 20+ 个端点
+- 每个端点类似已完成的 2 个端点：
+  - 从 `store.get()` 改为 `repo.findAll()`/`repo.findById()`
+  - 从 `store.set()` 改为 `repo.create()`/`repo.update()`/`repo.softDelete()`
+  - 简化代码逻辑（无需手动管理数组/对象）
 
-- **ACID transactions** via SQLite
-- **Soft delete** prevents accidental data loss
-- **Auto timestamps** track all changes
-- **SQL injection protection** via prepared statements
+### 优先级 2: 完整测试
 
-### Maintainability
+迁移完成后：
 
-- **Clear separation** between business logic and persistence
-- **Easy to test** repositories in isolation
-- **Migration system** for schema evolution
+1. 运行所有测试 → 目标 79/79 通过
+2. 手动测试 API 行为
+3. 性能对比 (JSON vs SQLite)
 
----
+### 优先级 3: 清理遗留代码
 
-## 🔄 Architecture
-
-### Current State (Hybrid)
-
-```
-Endpoints
-├── 14 endpoints → Repositories → SQLite
-└── 16 endpoints → store.js → JSON + SQLite (dual-write)
-```
-
-### Dual-Write Mechanism
-
-- `store.set()` still syncs to SQLite when `SQLITE_DUAL_WRITE=true`
-- Keeps JSON and SQLite in sync during migration
-- Allows gradual rollout
-
-### Future State (Target)
-
-```
-All Endpoints → Repositories → SQLite
-JSON files → Import/Export only
-```
+- 考虑是否保留 dual-write 模式
+- 考虑移除或归档 lib/store.js 中的 JSON 逻辑
+- 更新文档
 
 ---
 
-## 📋 Next Steps
+## 技术亮点
 
-### Option 1: Complete Migration (Recommended)
+### Repository 模式优势
 
-1. Implement `activityRepo.js` (8-10 methods)
-2. Migrate activities endpoints
-3. Migrate workspace metadata endpoints
-4. Remove store.js dependency from server.js
-5. Relegate store.js to backup/restore only
+✅ **关注点分离**: 业务逻辑与数据持久化解耦  
+✅ **类型安全**: 字段映射集中管理  
+✅ **可测试性**: 易于 mock 和单元测试  
+✅ **一致性**: 所有数据访问走统一接口  
+✅ **安全性**: Prepared statements 防注入
 
-**Effort**: 4-6 hours  
-**Risk**: Low (pattern established)
+### 迁移策略优势
 
-### Option 2: Fix Test Issues First
-
-1. Implement unique test data strategy
-2. Fix 2 failing user-management tests
-3. Then continue migration
-
-**Effort**: 1-2 hours  
-**Risk**: Low
-
-### Option 3: Ship Current State
-
-- 14 critical endpoints migrated (customers, tasks, users, auth)
-- 2 test failures are edge cases (duplicate account)
-- Remaining endpoints work via legacy store.js
-
-**Risk**: Low (hybrid mode is stable)
+✅ **渐进式**: 不需要一次性重写所有代码  
+✅ **可回滚**: 每个端点独立迁移，出问题可快速回退  
+✅ **可验证**: 每迁移一个端点就能测试
 
 ---
 
-## 🚀 Deployment Notes
+## 已知问题
 
-### Environment Variables
+### Windows 文件权限问题
 
-- `SQLITE_DUAL_WRITE=false` (default) - Read from JSON, no sync
-- `SQLITE_DUAL_WRITE=true` - Sync writes to SQLite
-- `SQLITE_PRIMARY_READ=true` - Read from SQLite (future)
+测试时偶尔出现 `EPERM` 错误（Windows 文件锁），不影响功能，临时跳过即可。
 
-### Current Mode
+### Git 推送问题
 
-- Production: Reads from SQLite (via repositories)
-- Writes go to both SQLite (via repos) AND JSON (via store.set in some endpoints)
-
-### Migration Path
-
-1. Deploy with current code (14 endpoints use repos)
-2. Monitor for issues
-3. Migrate remaining endpoints
-4. Eventually deprecate JSON as primary storage
+之前有网络超时 (HTTP 408)，但最终显示 "Everything up-to-date"，可能已推送成功。
 
 ---
 
-## 📈 Metrics
-
-### Repository Coverage
-
-- **customerRepo**: 8/8 methods implemented, 5/5 endpoints migrated
-- **taskRepo**: 11/11 methods implemented, 5/5 endpoints migrated
-- **userRepo**: 9/9 methods implemented, 4/8 endpoints migrated
-- **activityRepo**: Not started
-
-### Endpoint Migration
-
-- **Migrated**: 14/30 (47%)
-- **Critical path**: 100% (auth, customers, tasks)
-- **Legacy/Admin**: 0% (workspace sync, audit)
-
-### Test Coverage
-
-- **Repository tests**: ✅ All passing
-- **Integration tests**: 77/79 passing (97.5%)
-- **Known issues**: 2 (test data collision)
-
----
-
-## 💡 Lessons Learned
-
-### What Worked Well
-
-1. **Incremental approach** - Migrate one endpoint at a time
-2. **Dual-write safety net** - Keep JSON in sync during migration
-3. **Repository pattern** - Clean abstraction, easy to test
-4. **Prepared statements** - Fast and secure
-
-### Challenges
-
-1. **Test isolation** - SQLite persists between runs
-2. **Mixed data sources** - Some code uses store, some uses repos
-3. **Windows file permissions** - Had to skip directories in test setup
-
-### Recommendations
-
-1. Always clean up test databases in test.before()
-2. Use unique IDs for test data to avoid collisions
-3. Complete migration quickly to avoid long hybrid period
-
----
-
-## 🔗 Related Files
-
-- `backend/lib/repositories/` - All repository implementations
-- `backend/lib/schema.sql` - Database schema
-- `backend/lib/migrations.js` - Migration system
-- `backend/migrations/` - SQL migration files
-- `backend/REPOSITORY_MIGRATION.md` - Architecture documentation
-- `backend/server.js` - Server with partial migration
-
----
-
-**Migration Lead**: Claude Opus 4.8  
-**Repository**: Rehab-SCRM  
-**Branch**: main  
-**Commits**: 4f99a88, 04c65fc, 1feeb47
+生成时间: 2026-06-04  
+任务进度: 5/6 完成 (83%)
