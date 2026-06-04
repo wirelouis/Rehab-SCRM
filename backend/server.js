@@ -110,7 +110,7 @@ router.add("POST", "/auth/login", async (ctx) => {
     return sendJson(ctx.res, 404, { error: "workspace_not_found", message: "门店编码不匹配" }, ctx.req);
   }
 
-  const user = (ws.users || []).find((u) => u.account === body.account);
+  const user = userRepo.findByAccount(body.account);
   if (!user) return sendJson(ctx.res, 401, { error: "invalid_credentials", message: "账号或密码错误" }, ctx.req);
 
   const valid = await auth.verifyPassword(body.password, user.password);
@@ -142,9 +142,9 @@ router.add("POST", "/auth/login", async (ctx) => {
 router.add("GET", "/auth/session", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
-  const ws = store.get();
-  const user = (ws.users || []).find((u) => u.id === session.userId);
+  const user = userRepo.findById(session.userId);
   if (!user) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+  const ws = store.get();
   sendJson(
     ctx.res,
     200,
@@ -165,8 +165,7 @@ router.add("POST", "/auth/verify-password", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
   const body = await readJson(ctx.req);
-  const ws = store.get();
-  const user = (ws.users || []).find((u) => u.id === session.userId);
+  const user = userRepo.findById(session.userId);
   if (!user) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
   const valid = await auth.verifyPassword(String(body.password || ""), user.password);
   sendJson(ctx.res, 200, { ok: valid }, ctx.req);
@@ -298,25 +297,20 @@ router.add("POST", "/users", async (ctx) => {
   const err = validateUserCreate(body);
   if (err) return sendJson(ctx.res, 400, { error: "invalid_input", message: err }, ctx.req);
 
-  const ws = store.get();
-
   // 检查账号是否已存在
-  if ((ws.users || []).some((u) => u.account === body.account)) {
+  if (userRepo.findByAccount(body.account)) {
     return sendJson(ctx.res, 400, { error: "account_exists", message: "账号已存在" }, ctx.req);
   }
 
   // 创建用户
-  const newUser = {
+  const newUser = userRepo.create({
     id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
     account: body.account,
     password: bcrypt.hashSync(body.password, 10),
     name: body.name,
     title: body.title || "",
     role: body.role,
-  };
-
-  ws.users.push(newUser);
-  store.set(ws);
+  });
 
   audit.record({
     userId: session.userId,
@@ -333,7 +327,6 @@ router.add("DELETE", "/users/:id", (ctx) => {
   if (!session) return;
   if (!requirePermission(ctx, session, "users.manage")) return;
 
-  const ws = store.get();
   const userId = ctx.params.id;
 
   // 不能删除自己
@@ -341,13 +334,12 @@ router.add("DELETE", "/users/:id", (ctx) => {
     return sendJson(ctx.res, 400, { error: "cannot_delete_self", message: "不能删除自己" }, ctx.req);
   }
 
-  const userIndex = ws.users.findIndex((u) => u.id === userId);
-  if (userIndex === -1) {
+  const user = userRepo.findById(userId);
+  if (!user) {
     return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
   }
 
-  const deletedUser = ws.users.splice(userIndex, 1)[0];
-  store.set(ws);
+  userRepo.softDelete(userId);
 
   audit.record({
     userId: session.userId,
@@ -356,7 +348,7 @@ router.add("DELETE", "/users/:id", (ctx) => {
     ip: ctx.ip,
     userAgent: ctx.req.headers["user-agent"],
   });
-  sendJson(ctx.res, 200, { ok: true, deleted: sanitizeUser(deletedUser) }, ctx.req);
+  sendJson(ctx.res, 200, { ok: true, deleted: sanitizeUser(user) }, ctx.req);
 });
 
 router.add("POST", "/users/:id/change-password", async (ctx) => {
@@ -368,13 +360,13 @@ router.add("POST", "/users/:id/change-password", async (ctx) => {
   const err = validatePasswordChange(body);
   if (err) return sendJson(ctx.res, 400, { error: "invalid_input", message: err }, ctx.req);
 
-  const ws = store.get();
-  const targetUser = ws.users.find((u) => u.id === targetUserId);
+  const targetUser = userRepo.findById(targetUserId);
   if (!targetUser) {
     return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
   }
 
   // 权限检查：只能改自己的密码，或者有 users.manage 权限
+  const ws = store.get();
   const canManageUsers = hasPermission(ws, session.userId, "users.manage");
   if (targetUserId !== session.userId && !canManageUsers) {
     return sendJson(ctx.res, 403, { error: "forbidden", message: "无权修改他人密码" }, ctx.req);
@@ -392,8 +384,7 @@ router.add("POST", "/users/:id/change-password", async (ctx) => {
   }
 
   // 修改密码
-  targetUser.password = bcrypt.hashSync(body.newPassword, 10);
-  store.set(ws);
+  userRepo.update(targetUserId, { password: bcrypt.hashSync(body.newPassword, 10) });
 
   // 撤销该用户的所有旧 session，强制重新登录
   const revokedCount = auth.revokeUserSessions(targetUserId);
@@ -421,11 +412,11 @@ function paginate(list, page, pageSize) {
 router.add("GET", "/customers", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
-  const ws = store.get();
-  const currentUser = (ws.users || []).find((u) => u.id === session.userId);
+
+  const currentUser = userRepo.findById(session.userId);
   if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
 
-  let list = ws.customers || [];
+  let list = customerRepo.findAll();
 
   // 数据级权限：therapist 只能看自己负责的客户
   if (currentUser.role === "therapist") {
@@ -490,11 +481,11 @@ router.add("POST", "/customers/:id/followups", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
 
-  const ws = store.get();
-  const customer = (ws.customers || []).find((c) => c.id === ctx.params.id);
+  const customer = customerRepo.findById(ctx.params.id);
   if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
 
   // 数据级权限：therapist 只能为自己负责的客户添加随访
+  const ws = store.get();
   const currentUser = (ws.users || []).find((u) => u.id === session.userId);
   if (currentUser && currentUser.role === "therapist" && customer.therapistId !== session.userId) {
     return sendJson(ctx.res, 403, { error: "forbidden", message: "无权操作此客户" }, ctx.req);
@@ -516,9 +507,8 @@ router.add("POST", "/customers/:id/followups", async (ctx) => {
     createdAt: new Date().toISOString(),
   };
 
-  customer.followups = customer.followups || [];
-  customer.followups.push(followup);
-  store.set(ws);
+  const followups = [...(customer.followups || []), followup];
+  const updated = customerRepo.update(ctx.params.id, { followups });
 
   audit.record({
     userId: session.userId,
@@ -528,17 +518,17 @@ router.add("POST", "/customers/:id/followups", async (ctx) => {
     userAgent: ctx.req.headers["user-agent"],
   });
 
-  sendJson(ctx.res, 201, { ok: true, customer, followup }, ctx.req);
+  sendJson(ctx.res, 201, { ok: true, customer: updated, followup }, ctx.req);
 });
 
 router.add("GET", "/tasks", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
-  const ws = store.get();
-  const currentUser = (ws.users || []).find((u) => u.id === session.userId);
+
+  const currentUser = userRepo.findById(session.userId);
   if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
 
-  let list = ws.tasks || [];
+  let list = taskRepo.findAll();
 
   // 数据级权限：therapist 只能看分配给自己的任务
   if (currentUser.role === "therapist") {
@@ -564,18 +554,12 @@ router.add("POST", "/tasks", async (ctx) => {
   const err = validateTaskCreate(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
 
-  const ws = store.get();
-  const newTask = {
+  const newTask = taskRepo.create({
     id: "task-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
     status: "open",
-    createdAt: new Date().toISOString(),
     completedAt: "",
     ...body,
-  };
-
-  ws.tasks = ws.tasks || [];
-  ws.tasks.push(newTask);
-  store.set(ws);
+  });
 
   audit.record({
     userId: session.userId,
@@ -593,22 +577,22 @@ router.add("POST", "/tasks/:id/complete", async (ctx) => {
   if (!session) return;
   if (!requirePermission(ctx, session, "tasks.execute")) return;
 
-  const ws = store.get();
-  const task = (ws.tasks || []).find((t) => t.id === ctx.params.id);
+  const task = taskRepo.findById(ctx.params.id);
   if (!task) return sendJson(ctx.res, 404, { error: "not_found", message: "任务不存在" }, ctx.req);
 
   // 数据级权限：therapist 只能完成分配给自己的任务
+  const ws = store.get();
   const currentUser = (ws.users || []).find((u) => u.id === session.userId);
   if (currentUser && currentUser.role === "therapist" && task.assignedUserId !== session.userId) {
     return sendJson(ctx.res, 403, { error: "forbidden", message: "无权操作此任务" }, ctx.req);
   }
 
   const body = await readJson(ctx.req);
-  task.status = "done";
-  task.completedAt = new Date().toISOString();
-  if (body.note) task.note = String(body.note).slice(0, 4000);
-
-  store.set(ws);
+  const updated = taskRepo.update(ctx.params.id, {
+    status: "done",
+    completedAt: new Date().toISOString(),
+    note: body.note ? String(body.note).slice(0, 4000) : task.note,
+  });
 
   audit.record({
     userId: session.userId,
@@ -618,7 +602,7 @@ router.add("POST", "/tasks/:id/complete", async (ctx) => {
     userAgent: ctx.req.headers["user-agent"],
   });
 
-  sendJson(ctx.res, 200, { ok: true, task }, ctx.req);
+  sendJson(ctx.res, 200, { ok: true, task: updated }, ctx.req);
 });
 
 router.add("GET", "/activities", (ctx) => {
@@ -654,18 +638,18 @@ router.add("PATCH", "/customers/:id", async (ctx) => {
   const body = await readJson(ctx.req);
   const err = validateCustomerPatch(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
-  const ws = store.get();
-  const customer = (ws.customers || []).find((c) => c.id === ctx.params.id);
+
+  const customer = customerRepo.findById(ctx.params.id);
   if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
 
   // 数据级权限：therapist 只能修改自己负责的客户
+  const ws = store.get();
   const currentUser = (ws.users || []).find((u) => u.id === session.userId);
   if (currentUser && currentUser.role === "therapist" && customer.therapistId !== session.userId) {
     return sendJson(ctx.res, 403, { error: "forbidden", message: "无权修改此客户" }, ctx.req);
   }
 
-  Object.assign(customer, body, { id: customer.id });
-  store.set(ws);
+  const updated = customerRepo.update(ctx.params.id, body);
   audit.record({
     userId: session.userId,
     action: "customer.patch",
@@ -673,7 +657,7 @@ router.add("PATCH", "/customers/:id", async (ctx) => {
     ip: ctx.ip,
     userAgent: ctx.req.headers["user-agent"],
   });
-  sendJson(ctx.res, 200, { ok: true, customer }, ctx.req);
+  sendJson(ctx.res, 200, { ok: true, customer: updated }, ctx.req);
 });
 
 router.add("PATCH", "/tasks/:id", async (ctx) => {
@@ -683,18 +667,18 @@ router.add("PATCH", "/tasks/:id", async (ctx) => {
   const body = await readJson(ctx.req);
   const err = validateTaskPatch(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
-  const ws = store.get();
-  const task = (ws.tasks || []).find((t) => t.id === ctx.params.id);
+
+  const task = taskRepo.findById(ctx.params.id);
   if (!task) return sendJson(ctx.res, 404, { error: "not_found", message: "任务不存在" }, ctx.req);
 
   // 数据级权限：therapist 只能修改分配给自己的任务
+  const ws = store.get();
   const currentUser = (ws.users || []).find((u) => u.id === session.userId);
   if (currentUser && currentUser.role === "therapist" && task.assignedUserId !== session.userId) {
     return sendJson(ctx.res, 403, { error: "forbidden", message: "无权修改此任务" }, ctx.req);
   }
 
-  Object.assign(task, body, { id: task.id });
-  store.set(ws);
+  const updated = taskRepo.update(ctx.params.id, body);
   audit.record({
     userId: session.userId,
     action: "task.patch",
@@ -702,7 +686,7 @@ router.add("PATCH", "/tasks/:id", async (ctx) => {
     ip: ctx.ip,
     userAgent: ctx.req.headers["user-agent"],
   });
-  sendJson(ctx.res, 200, { ok: true, task }, ctx.req);
+  sendJson(ctx.res, 200, { ok: true, task: updated }, ctx.req);
 });
 
 router.add("PATCH", "/workspace/meta", async (ctx) => {
@@ -797,15 +781,18 @@ router.add("POST", "/customers/:id/ai/:mode", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
   if (!requirePermission(ctx, session, "ai.generate")) return;
-  const ws = store.get();
-  const customer = (ws.customers || []).find((c) => c.id === ctx.params.id);
+
+  const customer = customerRepo.findById(ctx.params.id);
   if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
+
   // 非 owner 只能访问自己负责的客户，防止跨客户 IDOR
+  const ws = store.get();
   const caller = (ws.users || []).find((u) => u.id === session.userId);
   if (caller && caller.role !== "owner") {
     const owned = customer.therapistId === session.userId || customer.operationsOwnerId === session.userId;
     if (!owned) return sendJson(ctx.res, 403, { error: "forbidden", message: "无权访问该客户" }, ctx.req);
   }
+
   const mode = ctx.params.mode;
   if (!["insight", "memberMessage", "teamPlan"].includes(mode)) {
     return sendJson(ctx.res, 400, { error: "bad_mode", message: "未知 AI 模式" }, ctx.req);
@@ -828,14 +815,29 @@ router.add("GET", "/audit", (ctx) => {
 
 // ─── Startup ───
 async function boot() {
+  // 1. 初始化数据库和运行迁移
+  const db = require("./lib/db");
+  const migrations = require("./lib/migrations");
+  db.init();
+  migrations.runMigrations();
+  log("info", "Database initialized and migrations applied");
+
+  // 2. 加载 JSON workspace
   store.load();
   const ws = store.get();
+
+  // 3. 迁移明文密码
   const migrated = await auth.migratePasswords(ws.users || []);
   if (migrated) {
     store.set(ws);
     store.flush();
     log("info", "Migrated plaintext passwords to bcrypt hashes");
   }
+
+  // 4. 确保初始数据同步到 SQLite（用于测试和首次启动）
+  const migrateFromJSON = require("./lib/migrateFromJSON");
+  migrateFromJSON.migrate(ws);
+  log("info", "Initial data synced to SQLite");
 
   const server = http.createServer((req, res) => {
     router.handle(req, res);
