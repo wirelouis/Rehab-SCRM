@@ -8,7 +8,9 @@ const {
   validateLogin,
   validateSync,
   validateCustomerPatch,
+  validateCustomerCreate,
   validateTaskPatch,
+  validateTaskCreate,
   validateMetaPatch,
   validateAiPatch,
   validateUserCreate,
@@ -167,17 +169,35 @@ router.add("POST", "/auth/verify-password", async (ctx) => {
   sendJson(ctx.res, 200, { ok: valid }, ctx.req);
 });
 
-// ─── Workspace (full sync, backward-compatible) ───
+// ─── Workspace (full sync, LEGACY - use granular APIs instead) ───
 router.add("GET", "/workspace", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
   const ws = store.get();
+  ctx.res.setHeader("X-Deprecated", "true");
+  ctx.res.setHeader("X-Deprecated-Message", "Use granular APIs: GET /customers, GET /tasks, etc.");
   sendJson(ctx.res, 200, { workspace: sanitizeWorkspace(ws), summary: summary(ws) }, ctx.req);
 });
 
 router.add("POST", "/workspace/sync", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
+
+  // LEGACY: workspace/sync is deprecated, admin-only
+  const ws = store.get();
+  const currentUser = (ws.users || []).find((u) => u.id === session.userId);
+  if (!currentUser || currentUser.role !== "owner") {
+    return sendJson(
+      ctx.res,
+      403,
+      {
+        error: "forbidden",
+        message: "workspace/sync 已废弃，仅 owner 可用。请使用细粒度接口：POST /customers, POST /tasks 等",
+      },
+      ctx.req
+    );
+  }
+
   if (!requirePermission(ctx, session, "sync.manage")) return;
   const body = await readJson(ctx.req);
   const err = validateSync(body);
@@ -419,6 +439,100 @@ router.add("GET", "/customers", (ctx) => {
   sendJson(ctx.res, 200, paginate(list, q.get("page"), q.get("pageSize")), ctx.req);
 });
 
+router.add("POST", "/customers", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  if (!requirePermission(ctx, session, "customer_pool.manage")) return;
+
+  const body = await readJson(ctx.req);
+  const err = validateCustomerCreate(body);
+  if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
+
+  const ws = store.get();
+  const newCustomer = {
+    id: "cust-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+    ...body,
+    tags: body.tags || [],
+    followups: body.followups || [],
+  };
+
+  ws.customers = ws.customers || [];
+  ws.customers.push(newCustomer);
+  store.set(ws);
+
+  audit.record({
+    userId: session.userId,
+    action: "customer.create",
+    target: newCustomer.id,
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
+
+  sendJson(ctx.res, 201, { ok: true, customer: newCustomer }, ctx.req);
+});
+
+router.add("GET", "/customers/:id", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+
+  const ws = store.get();
+  const customer = (ws.customers || []).find((c) => c.id === ctx.params.id);
+  if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
+
+  // 数据级权限：therapist 只能看自己负责的客户
+  const currentUser = (ws.users || []).find((u) => u.id === session.userId);
+  if (currentUser && currentUser.role === "therapist" && customer.therapistId !== session.userId) {
+    return sendJson(ctx.res, 403, { error: "forbidden", message: "无权访问此客户" }, ctx.req);
+  }
+
+  sendJson(ctx.res, 200, { customer }, ctx.req);
+});
+
+router.add("POST", "/customers/:id/followups", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+
+  const ws = store.get();
+  const customer = (ws.customers || []).find((c) => c.id === ctx.params.id);
+  if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
+
+  // 数据级权限：therapist 只能为自己负责的客户添加随访
+  const currentUser = (ws.users || []).find((u) => u.id === session.userId);
+  if (currentUser && currentUser.role === "therapist" && customer.therapistId !== session.userId) {
+    return sendJson(ctx.res, 403, { error: "forbidden", message: "无权操作此客户" }, ctx.req);
+  }
+
+  const body = await readJson(ctx.req);
+  if (!body.date || typeof body.date !== "string") {
+    return sendJson(ctx.res, 400, { error: "bad_request", message: "date 必填" }, ctx.req);
+  }
+  if (!body.content || typeof body.content !== "string" || body.content.length > 4000) {
+    return sendJson(ctx.res, 400, { error: "bad_request", message: "content 必填且长度不超过 4000" }, ctx.req);
+  }
+
+  const followup = {
+    id: "followup-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+    date: body.date,
+    content: body.content,
+    createdBy: session.userId,
+    createdAt: new Date().toISOString(),
+  };
+
+  customer.followups = customer.followups || [];
+  customer.followups.push(followup);
+  store.set(ws);
+
+  audit.record({
+    userId: session.userId,
+    action: "customer.followup.add",
+    target: ctx.params.id,
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
+
+  sendJson(ctx.res, 201, { ok: true, customer, followup }, ctx.req);
+});
+
 router.add("GET", "/tasks", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
@@ -441,6 +555,72 @@ router.add("GET", "/tasks", (ctx) => {
   else if (filter === "done") list = list.filter((t) => t.status === "done");
   else if (filter === "open") list = list.filter((t) => t.status === "open");
   sendJson(ctx.res, 200, paginate(list, q.get("page"), q.get("pageSize")), ctx.req);
+});
+
+router.add("POST", "/tasks", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  if (!requirePermission(ctx, session, "tasks.execute")) return;
+
+  const body = await readJson(ctx.req);
+  const err = validateTaskCreate(body);
+  if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
+
+  const ws = store.get();
+  const newTask = {
+    id: "task-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+    status: "open",
+    createdAt: new Date().toISOString(),
+    completedAt: "",
+    ...body,
+  };
+
+  ws.tasks = ws.tasks || [];
+  ws.tasks.push(newTask);
+  store.set(ws);
+
+  audit.record({
+    userId: session.userId,
+    action: "task.create",
+    target: newTask.id,
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
+
+  sendJson(ctx.res, 201, { ok: true, task: newTask }, ctx.req);
+});
+
+router.add("POST", "/tasks/:id/complete", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  if (!requirePermission(ctx, session, "tasks.execute")) return;
+
+  const ws = store.get();
+  const task = (ws.tasks || []).find((t) => t.id === ctx.params.id);
+  if (!task) return sendJson(ctx.res, 404, { error: "not_found", message: "任务不存在" }, ctx.req);
+
+  // 数据级权限：therapist 只能完成分配给自己的任务
+  const currentUser = (ws.users || []).find((u) => u.id === session.userId);
+  if (currentUser && currentUser.role === "therapist" && task.assignedUserId !== session.userId) {
+    return sendJson(ctx.res, 403, { error: "forbidden", message: "无权操作此任务" }, ctx.req);
+  }
+
+  const body = await readJson(ctx.req);
+  task.status = "done";
+  task.completedAt = new Date().toISOString();
+  if (body.note) task.note = String(body.note).slice(0, 4000);
+
+  store.set(ws);
+
+  audit.record({
+    userId: session.userId,
+    action: "task.complete",
+    target: ctx.params.id,
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
+
+  sendJson(ctx.res, 200, { ok: true, task }, ctx.req);
 });
 
 router.add("GET", "/activities", (ctx) => {

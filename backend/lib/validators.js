@@ -95,6 +95,24 @@ function validateCustomerPatch(body) {
   return null;
 }
 
+// ─── Customer CREATE ───
+function validateCustomerCreate(body) {
+  if (!isObject(body)) return "请求体格式错误";
+  const { name, stage, status } = body;
+  if (!isNonEmptyString(name, TEXT_SHORT)) return "name 必填且不能为空";
+  if (!stage || !STAGES.includes(stage)) return "stage 必填且取值必须合法";
+  if (!status || !STATUSES.includes(status)) return "status 必填且取值必须合法";
+
+  // 验证其他可选字段
+  for (const key of Object.keys(body)) {
+    if (key === "id") continue; // id 由服务器生成
+    if (!(key in CUSTOMER_FIELDS)) return `未知字段：${key}`;
+    const err = CUSTOMER_FIELDS[key](body[key]);
+    if (err) return err;
+  }
+  return null;
+}
+
 // ─── Task PATCH ───
 const TASK_FIELDS = {
   customerId: (v) => (isString(v, TEXT_SHORT) ? null : "customerId 格式错误"),
@@ -116,6 +134,23 @@ function validateTaskPatch(body) {
   const keys = Object.keys(body);
   if (keys.length === 0) return "没有要更新的字段";
   for (const key of keys) {
+    if (!(key in TASK_FIELDS)) return `未知字段：${key}`;
+    const err = TASK_FIELDS[key](body[key]);
+    if (err) return err;
+  }
+  return null;
+}
+
+// ─── Task CREATE ───
+function validateTaskCreate(body) {
+  if (!isObject(body)) return "请求体格式错误";
+  const { title, status } = body;
+  if (!isNonEmptyString(title, TEXT_MED)) return "title 必填且不能为空";
+  if (status && !TASK_STATUSES.includes(status)) return "status 取值非法（仅 open/done）";
+
+  // 验证其他可选字段
+  for (const key of Object.keys(body)) {
+    if (key === "id") continue; // id 由服务器生成
     if (!(key in TASK_FIELDS)) return `未知字段：${key}`;
     const err = TASK_FIELDS[key](body[key]);
     if (err) return err;
@@ -264,7 +299,9 @@ module.exports = {
   validateSync,
   validatePatch,
   validateCustomerPatch,
+  validateCustomerCreate,
   validateTaskPatch,
+  validateTaskCreate,
   validateMetaPatch,
   validateAiPatch,
   validateUserCreate,
