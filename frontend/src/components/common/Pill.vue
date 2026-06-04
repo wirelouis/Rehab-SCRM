@@ -50,12 +50,12 @@ const interactiveClasses = computed(() => {
     sky: "hover:bg-brand/20",
   };
 
-  return `cursor-pointer ${hoverMap[props.tone]}`;
+  return `cursor-pointer ${hoverMap[props.tone]} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1`;
 });
 
 const classes = computed(() => cn(pillVariants({ tone: props.tone }), interactiveClasses.value, props.class));
 </script>
 
 <template>
-  <span :class="classes"><slot /></span>
+  <span :class="classes" :tabindex="interactive ? 0 : undefined"><slot /></span>
 </template>

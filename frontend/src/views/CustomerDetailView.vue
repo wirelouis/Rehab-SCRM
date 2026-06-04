@@ -201,14 +201,14 @@ async function exportPdf() {
               <span class="font-medium">阶段进度</span>
               <span class="text-muted-foreground">{{ stageIndex + 1 }} / {{ stageOptions.length }}</span>
             </div>
-            <div class="grid grid-cols-5 gap-1">
+            <div class="grid grid-cols-3 sm:grid-cols-5 gap-1">
               <div
                 v-for="(s, i) in stageOptions"
                 :key="s"
                 :class="['h-2 rounded-full transition-colors duration-300', i <= stageIndex ? 'bg-brand' : 'bg-muted']"
               />
             </div>
-            <div class="grid grid-cols-5 text-[11px] text-muted-foreground">
+            <div class="hidden sm:grid grid-cols-5 text-[11px] text-muted-foreground">
               <span v-for="s in stageOptions" :key="s" class="truncate">{{ s }}</span>
             </div>
           </div>
@@ -250,7 +250,7 @@ async function exportPdf() {
             <li
               v-for="(f, index) in customer.followups"
               :key="f.id"
-              class="grid grid-cols-[80px_1fr] gap-4 animate-fade-in-up"
+              class="grid grid-cols-[60px_1fr] sm:grid-cols-[80px_1fr] gap-3 sm:gap-4 animate-fade-in-up"
               :style="{ animationDelay: index * 60 + 'ms' }"
             >
               <div class="rounded-lg bg-brand-soft px-2.5 py-2 text-center text-xs font-medium text-brand">
@@ -460,7 +460,7 @@ async function exportPdf() {
 
     <Sheet v-model:open="drawerOpen" title="新增跟进记录" :description="`为 ${customer.name} 记录本次跟进`">
       <div class="space-y-4">
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="space-y-1.5">
             <Label>日期</Label>
             <Input v-model="form.date" type="date" />

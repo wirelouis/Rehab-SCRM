@@ -323,7 +323,7 @@ function resetData() {
         <label>
           <input type="file" accept="application/json" class="hidden" @change="importJson" />
           <span
-            class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted"
+            class="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <Upload class="h-3.5 w-3.5" /> 导入备份 JSON
           </span>

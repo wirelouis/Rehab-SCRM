@@ -111,7 +111,7 @@ function gotoCustomer(id: string) {
           <li
             v-for="task in todayList"
             :key="task.id"
-            class="group flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20"
+            class="group flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             tabindex="0"
             role="button"
             @click="gotoTask(task.id)"
@@ -138,7 +138,7 @@ function gotoCustomer(id: string) {
               <li
                 v-for="task in overdueList"
                 :key="task.id"
-                class="flex cursor-pointer items-center justify-between rounded-lg border border-[hsl(var(--danger))]/20 bg-[hsl(var(--danger))]/8 px-3 py-2 text-xs transition-all duration-fast hover:bg-[hsl(var(--danger))]/14 hover:shadow-sm hover:border-[hsl(var(--danger))]/40"
+                class="flex cursor-pointer items-center justify-between rounded-lg border border-[hsl(var(--danger))]/20 bg-[hsl(var(--danger))]/8 px-3 py-2 text-xs transition-all duration-fast hover:bg-[hsl(var(--danger))]/14 hover:shadow-sm hover:border-[hsl(var(--danger))]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 tabindex="0"
                 role="button"
                 @click="gotoTask(task.id)"
@@ -156,7 +156,7 @@ function gotoCustomer(id: string) {
               <li
                 v-for="task in upcomingList"
                 :key="task.id"
-                class="flex cursor-pointer items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs transition-all duration-fast hover:bg-muted hover:shadow-sm hover:border-muted-foreground/20"
+                class="flex cursor-pointer items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs transition-all duration-fast hover:bg-muted hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 tabindex="0"
                 role="button"
                 @click="gotoTask(task.id)"
@@ -189,7 +189,7 @@ function gotoCustomer(id: string) {
           <li
             v-for="(item, index) in activityList"
             :key="item.id"
-            class="flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3 py-2 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20"
+            class="flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3 py-2 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             tabindex="0"
             role="button"
             @click="item.customerId && gotoCustomer(item.customerId)"
@@ -217,7 +217,7 @@ function gotoCustomer(id: string) {
           <li
             v-for="c in workspace.highRiskCustomers.slice(0, 6)"
             :key="c.id"
-            class="cursor-pointer rounded-lg border border-border bg-card px-3 py-2.5 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20"
+            class="cursor-pointer rounded-lg border border-border bg-card px-3 py-2.5 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             tabindex="0"
             role="button"
             @click="gotoCustomer(c.id)"

@@ -203,7 +203,7 @@ function gotoCustomer(id: string) {
       :title="filter === 'done' ? '还没有完成的任务' : '当前筛选下没有任务'"
     />
 
-    <div v-else class="grid gap-4 md:grid-cols-2">
+    <TransitionGroup v-else name="task-list" tag="div" class="grid gap-4 md:grid-cols-2" appear>
       <Card
         v-for="task in visibleTasks"
         :key="task.id"
@@ -270,6 +270,28 @@ function gotoCustomer(id: string) {
           完成于 {{ formatDate(task.completedAt.slice(0, 10)) }}
         </div>
       </Card>
-    </div>
+    </TransitionGroup>
   </div>
 </template>
+
+<style scoped>
+.task-list-move,
+.task-list-enter-active,
+.task-list-leave-active {
+  transition: all 0.3s ease;
+}
+
+.task-list-enter-from {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.task-list-leave-to {
+  opacity: 0;
+  transform: translateY(-10px);
+}
+
+.task-list-leave-active {
+  position: absolute;
+}
+</style>

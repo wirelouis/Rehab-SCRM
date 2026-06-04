@@ -236,7 +236,7 @@ function gotoDetail(id: string) {
 
     <Sheet v-model:open="drawerOpen" title="新建客户" description="填写客户基本信息">
       <div class="space-y-4">
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="space-y-1.5">
             <Label>姓名</Label>
             <Input v-model="form.name" placeholder="客户姓名" />
