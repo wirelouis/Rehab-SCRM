@@ -39,6 +39,7 @@ const options = computed<ChartOptions<"line">>(() => {
   return {
     responsive: true,
     maintainAspectRatio: false,
+    animation: false,
     plugins: {
       legend: { display: false },
       tooltip: {

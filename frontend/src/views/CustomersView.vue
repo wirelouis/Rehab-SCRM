@@ -144,7 +144,7 @@ function gotoDetail(id: string) {
         <p class="mt-1 text-sm text-muted-foreground leading-relaxed">维护客户档案、阶段、风险与跟进节奏</p>
       </div>
       <Button v-permission="'customer_pool.manage'" variant="brand" @click="openNew">
-        <Plus class="h-4 w-4" />
+        <Plus class="h-4 w-4" aria-hidden="true" />
         新建客户
       </Button>
     </div>
@@ -159,7 +159,7 @@ function gotoDetail(id: string) {
     <Card class="p-4">
       <div class="grid gap-3 md:grid-cols-[1fr_180px_180px]">
         <div class="relative">
-          <Search class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Search class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input v-model="search" placeholder="搜索姓名、电话、标签、症状..." class="pl-9" />
         </div>
         <Select v-model="stageFilter" :options="stageSelectOptions" />

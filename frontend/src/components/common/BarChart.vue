@@ -48,6 +48,7 @@ const options = computed<ChartOptions<"bar">>(() => {
     indexAxis: props.horizontal ? "y" : "x",
     responsive: true,
     maintainAspectRatio: false,
+    animation: false,
     plugins: {
       legend: { display: false },
       tooltip: {

@@ -155,7 +155,7 @@ async function exportPdf() {
 <template>
   <div v-if="!customer" class="space-y-4">
     <Button variant="ghost" size="sm" @click="router.push('/customers')">
-      <ArrowLeft class="h-4 w-4" /> 返回客户列表
+      <ArrowLeft class="h-4 w-4" aria-hidden="true" /> 返回客户列表
     </Button>
     <EmptyState title="未找到该客户" description="可能已被删除，或链接已失效。" />
   </div>
@@ -163,13 +163,13 @@ async function exportPdf() {
   <div v-else class="space-y-6">
     <div class="flex items-center justify-between gap-3">
       <Button variant="ghost" size="sm" @click="router.push('/customers')">
-        <ArrowLeft class="h-4 w-4" /> 返回客户列表
+        <ArrowLeft class="h-4 w-4" aria-hidden="true" /> 返回客户列表
       </Button>
       <div class="flex items-center gap-2">
-        <Button variant="outline" :disabled="exporting" @click="exportPdf">
-          <FileDown class="h-4 w-4" /> {{ exporting ? "导出中..." : "导出 PDF" }}
+        <Button variant="outline" :loading="exporting" @click="exportPdf">
+          <FileDown class="h-4 w-4" aria-hidden="true" /> {{ exporting ? "导出中..." : "导出 PDF" }}
         </Button>
-        <Button variant="brand" @click="openNew"> <Plus class="h-4 w-4" /> 新增跟进 </Button>
+        <Button variant="brand" @click="openNew"> <Plus class="h-4 w-4" aria-hidden="true" /> 新增跟进 </Button>
       </div>
     </div>
 
@@ -181,12 +181,14 @@ async function exportPdf() {
               <h2 class="font-heading text-5xl font-light tracking-tight">{{ customer.name }}</h2>
               <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <span class="inline-flex items-center gap-1"
-                  ><User2 class="h-3.5 w-3.5" />{{ customer.gender }} · {{ customer.age }}岁</span
+                  ><User2 class="h-3.5 w-3.5" aria-hidden="true" />{{ customer.gender }} · {{ customer.age }}岁</span
                 >
                 <span class="inline-flex items-center gap-1"
-                  ><Phone class="h-3.5 w-3.5" />{{ customer.phone || "无电话" }}</span
+                  ><Phone class="h-3.5 w-3.5" aria-hidden="true" />{{ customer.phone || "无电话" }}</span
                 >
-                <span class="inline-flex items-center gap-1"><MapPin class="h-3.5 w-3.5" />{{ customer.source }}</span>
+                <span class="inline-flex items-center gap-1"
+                  ><MapPin class="h-3.5 w-3.5" aria-hidden="true" />{{ customer.source }}</span
+                >
               </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -344,8 +346,16 @@ async function exportPdf() {
             还没有生成内容。{{ canGenerateAi ? "点击下方按钮生成。" : "当前账号无生成权限。" }}
           </p>
 
-          <Button v-if="canGenerateAi" variant="brand" size="sm" class="mt-3" :disabled="aiBusy" @click="generate">
-            <Sparkles class="h-3.5 w-3.5" />
+          <Button
+            v-if="canGenerateAi"
+            variant="brand"
+            size="sm"
+            class="mt-3"
+            :loading="aiBusy"
+            :disabled="aiBusy"
+            @click="generate"
+          >
+            <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
             {{ aiBusy ? "生成中..." : aiContent ? "重新生成" : "生成" }}
           </Button>
         </Card>

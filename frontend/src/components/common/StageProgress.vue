@@ -25,7 +25,11 @@ const rows = computed(() =>
       <div class="h-2 w-full overflow-hidden rounded-full bg-muted">
         <div
           class="h-full rounded-full bg-brand transition-[width]"
-          :style="{ width: Math.max(row.ratio, row.count > 0 ? 4 : 0) + '%', transitionDelay: index * 50 + 'ms' }"
+          :style="{
+            width: Math.max(row.ratio, row.count > 0 ? 4 : 0) + '%',
+            transitionDelay: index * 80 + 'ms',
+            willChange: 'width',
+          }"
         />
       </div>
     </div>

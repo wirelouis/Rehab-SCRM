@@ -32,7 +32,7 @@ const accentBar = computed(() => {
 </script>
 
 <template>
-  <Card :class="cn('relative overflow-hidden group', props.class)" hover>
+  <Card :class="cn('animate-fade-in-up relative overflow-hidden group', props.class)" hover>
     <div class="p-10">
       <div class="text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">{{ label }}</div>
       <div class="mt-8 font-heading text-6xl font-extralight tracking-tight text-foreground">
@@ -42,9 +42,9 @@ const accentBar = computed(() => {
     </div>
     <div
       :class="[
-        'absolute bottom-0 left-0 h-0.5 w-full transition-all duration-normal',
+        'absolute bottom-0 left-0 h-1 w-full transition-all duration-normal origin-bottom',
         accentBar,
-        'opacity-40 group-hover:opacity-100 group-hover:h-1',
+        'opacity-40 scale-y-50 group-hover:opacity-100 group-hover:scale-y-100',
       ]"
     />
   </Card>

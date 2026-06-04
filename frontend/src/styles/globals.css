@@ -190,6 +190,18 @@
   ::-webkit-scrollbar-thumb:active {
     @apply bg-muted-foreground/30;
   }
+
+  /* 尊重用户的运动偏好设置 */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 @layer utilities {

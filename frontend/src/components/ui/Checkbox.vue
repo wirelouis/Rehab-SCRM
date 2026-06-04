@@ -22,7 +22,7 @@ function toggle() {
     :disabled="disabled"
     :class="
       cn(
-        'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50',
+        'flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md border transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50',
         modelValue ? 'border-brand bg-brand text-white' : 'border-input bg-background',
         props.class
       )

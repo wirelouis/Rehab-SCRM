@@ -39,7 +39,7 @@ const current = computed(() => ui.themeMode);
       "
       @click="ui.setThemeMode(opt.mode)"
     >
-      <component :is="opt.icon" class="h-3.5 w-3.5 transition-all" aria-hidden="true" />
+      <component :is="opt.icon" class="h-3.5 w-3.5 transition-transform duration-fast" aria-hidden="true" />
     </button>
   </div>
 </template>

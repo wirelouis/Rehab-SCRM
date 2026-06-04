@@ -27,7 +27,7 @@ defineProps<{
       class="absolute left-0 h-full w-1 bg-brand rounded-r-full transition-transform duration-200"
       :class="active ? 'scale-y-100' : 'scale-y-0'"
     />
-    <component :is="icon" class="h-4 w-4 shrink-0" />
+    <component :is="icon" class="h-4 w-4 shrink-0" aria-hidden="true" />
     <span v-if="!collapsed" class="truncate">{{ label }}</span>
   </RouterLink>
 </template>
