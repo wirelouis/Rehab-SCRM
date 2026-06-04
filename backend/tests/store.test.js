@@ -36,7 +36,14 @@ function freshStore(tmpDir) {
   const libDst = path.join(tmpDir, "lib");
   fs.mkdirSync(libDst, { recursive: true });
   for (const f of fs.readdirSync(libSrc)) {
-    fs.copyFileSync(path.join(libSrc, f), path.join(libDst, f));
+    const srcPath = path.join(libSrc, f);
+    const dstPath = path.join(libDst, f);
+    const stat = fs.statSync(srcPath);
+    if (stat.isDirectory()) {
+      // Skip directories (like repositories/)
+      continue;
+    }
+    fs.copyFileSync(srcPath, dstPath);
   }
   // seed.js is required by store.js as "../seed"
   const seedSrc = path.join(__dirname, "..", "seed.js");
