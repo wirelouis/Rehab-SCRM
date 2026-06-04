@@ -43,19 +43,19 @@ describe("workspace store", () => {
     expect(store.permissions.owner).toContain("analytics.view");
   });
 
-  it("addCustomer appends and logs activity", () => {
+  it("addCustomer appends and logs activity", async () => {
     const store = useWorkspaceStore();
-    const c = store.addCustomer(seedCustomer());
+    const c = await store.addCustomer(seedCustomer());
     expect(store.customers).toHaveLength(1);
     expect(c.id).toMatch(/^customer-/);
     expect(c.followups).toEqual([]);
     expect(store.activities[0]?.type).toBe("新建客户");
   });
 
-  it("addFollowup updates lastVisit and prepends followup", () => {
+  it("addFollowup updates lastVisit and prepends followup", async () => {
     const store = useWorkspaceStore();
-    const c = store.addCustomer(seedCustomer({ lastVisit: "2024-01-01" }));
-    store.addFollowup(
+    const c = await store.addCustomer(seedCustomer({ lastVisit: "2024-01-01" }));
+    await store.addFollowup(
       c.id,
       {
         date: "2024-06-01",
@@ -73,9 +73,9 @@ describe("workspace store", () => {
     expect(fresh?.lastVisit).toBe("2024-06-01");
   });
 
-  it("completeTask marks done and creates follow-up task for 回访排期", () => {
+  it("completeTask marks done and creates follow-up task for 回访排期", async () => {
     const store = useWorkspaceStore();
-    const c = store.addCustomer(seedCustomer());
+    const c = await store.addCustomer(seedCustomer());
     const task: Task = {
       id: "task-1",
       customerId: c.id,
@@ -91,7 +91,7 @@ describe("workspace store", () => {
       completedAt: "",
     };
     store.data.tasks.push(task);
-    store.completeTask("task-1", "Alice");
+    await store.completeTask("task-1", "Alice");
     const done = store.tasks.find((t) => t.id === "task-1");
     expect(done?.status).toBe("done");
     const seedTask = store.tasks.find((t) => t.type === "训练复盘");

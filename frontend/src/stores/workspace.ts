@@ -265,7 +265,29 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     data.value = { ...buildDefault(), ...next, sync: { ...data.value.sync, ...next.sync } };
   }
 
-  function addCustomer(customer: Omit<Customer, "id" | "followups" | "ai">) {
+  async function addCustomer(customer: Omit<Customer, "id" | "followups" | "ai">) {
+    // 如果后端已连接，直接调用 API
+    if (data.value.sync.backendConnected) {
+      try {
+        const newCustomer = await workspaceApi.createCustomer(customer);
+        // 后端返回完整对象，直接添加到本地
+        data.value.customers.unshift(newCustomer);
+        data.value.activities.unshift({
+          id: makeId("activity"),
+          date: today(),
+          type: "新建客户",
+          customerId: newCustomer.id,
+          actor: "系统",
+          content: `新建客户：${newCustomer.name}`,
+        });
+        return newCustomer;
+      } catch (error) {
+        console.error("Failed to create customer via API:", error);
+        // API 失败则继续本地模式
+      }
+    }
+
+    // 本地模式或 API 失败后的降级逻辑
     const next: Customer = {
       ...customer,
       id: makeId("customer"),
@@ -284,9 +306,38 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     return next;
   }
 
-  function addFollowup(customerId: string, followup: Omit<Followup, "id">, actorName: string) {
+  async function addFollowup(customerId: string, followup: Omit<Followup, "id">, actorName: string) {
     const customer = customerById(customerId);
     if (!customer) return;
+
+    // 如果后端已连接，调用 API
+    if (data.value.sync.backendConnected) {
+      try {
+        const result = await workspaceApi.addFollowup(customerId, {
+          date: followup.date,
+          content: followup.summary || "新增跟进记录",
+        });
+        // 后端返回更新后的 customer，替换本地
+        const index = data.value.customers.findIndex((c) => c.id === customerId);
+        if (index !== -1) {
+          data.value.customers[index] = result.customer;
+        }
+        data.value.activities.unshift({
+          id: makeId("activity"),
+          date: followup.date,
+          type: followup.type || "跟进记录",
+          customerId,
+          actor: actorName,
+          content: followup.summary || "新增跟进记录",
+        });
+        return;
+      } catch (error) {
+        console.error("Failed to add followup via API:", error);
+        // API 失败则继续本地模式
+      }
+    }
+
+    // 本地模式或 API 失败后的降级逻辑
     const entry: Followup = { ...followup, id: makeId("followup") };
     customer.followups.unshift(entry);
     customer.lastVisit = followup.date;
@@ -300,9 +351,53 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     });
   }
 
-  function completeTask(taskId: string, actorName: string) {
+  async function completeTask(taskId: string, actorName: string) {
     const task = data.value.tasks.find((t) => t.id === taskId);
     if (!task) return;
+
+    // 如果后端已连接，调用 API
+    if (data.value.sync.backendConnected) {
+      try {
+        const updatedTask = await workspaceApi.completeTask(taskId, task.note);
+        // 用后端返回的任务替换本地任务
+        const index = data.value.tasks.findIndex((t) => t.id === taskId);
+        if (index !== -1) {
+          data.value.tasks[index] = updatedTask;
+        }
+        const customer = customerById(task.customerId);
+        data.value.activities.unshift({
+          id: makeId("activity"),
+          date: today(),
+          type: "任务完成",
+          customerId: task.customerId,
+          actor: actorName,
+          content: `完成任务：${task.title}`,
+        });
+        const seed = nextTaskSeed(updatedTask, customer);
+        if (seed) {
+          data.value.tasks.unshift({
+            id: makeId("task"),
+            customerId: seed.customerId ?? task.customerId,
+            title: seed.title ?? "后续跟进",
+            type: seed.type ?? "跟进",
+            dueDate: seed.dueDate ?? addDays(today(), 1),
+            priority: (seed.priority as Task["priority"]) ?? "medium",
+            status: "open",
+            assignedRole: seed.assignedRole ?? task.assignedRole,
+            assignedUserId: seed.assignedUserId ?? task.assignedUserId,
+            note: seed.note ?? "",
+            createdAt: now(),
+            completedAt: "",
+          });
+        }
+        return;
+      } catch (error) {
+        console.error("Failed to complete task via API:", error);
+        // API 失败则继续本地模式
+      }
+    }
+
+    // 本地模式或 API 失败后的降级逻辑
     task.status = "done";
     task.completedAt = now();
     const customer = customerById(task.customerId);
