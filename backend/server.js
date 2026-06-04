@@ -112,7 +112,14 @@ router.add("POST", "/auth/login", async (ctx) => {
   if (!valid) return sendJson(ctx.res, 401, { error: "invalid_credentials", message: "账号或密码错误" }, ctx.req);
 
   const token = auth.createSession(user.id, ws.workspaceCode);
-  audit.record({ userId: user.id, action: "login", target: user.account, ip: ctx.ip });
+  audit.record({
+    userId: user.id,
+    action: "login",
+    target: user.account,
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+    result: "success",
+  });
   sendJson(
     ctx.res,
     200,
@@ -206,7 +213,13 @@ router.add("POST", "/workspace/sync", async (ctx) => {
   }
   store.set(next);
   store.trimActivities();
-  audit.record({ userId: session.userId, action: "workspace.sync", target: current.workspaceCode, ip: ctx.ip });
+  audit.record({
+    userId: session.userId,
+    action: "workspace.sync",
+    target: current.workspaceCode,
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
   sendJson(
     ctx.res,
     200,
@@ -233,7 +246,13 @@ router.add("POST", "/workspace/restore/:id", (ctx) => {
   if (!requirePermission(ctx, session, "sync.manage")) return;
   const data = store.restoreSnapshot(ctx.params.id);
   if (!data) return sendJson(ctx.res, 404, { error: "not_found", message: "快照不存在" }, ctx.req);
-  audit.record({ userId: session.userId, action: "workspace.restore", target: ctx.params.id, ip: ctx.ip });
+  audit.record({
+    userId: session.userId,
+    action: "workspace.restore",
+    target: ctx.params.id,
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
   sendJson(ctx.res, 200, { ok: true, workspace: sanitizeWorkspace(data), summary: summary(data) }, ctx.req);
 });
 
@@ -267,7 +286,13 @@ router.add("POST", "/users", async (ctx) => {
   ws.users.push(newUser);
   store.set(ws);
 
-  audit.record({ userId: session.userId, action: "user.create", target: newUser.id, ip: ctx.ip });
+  audit.record({
+    userId: session.userId,
+    action: "user.create",
+    target: newUser.id,
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
   sendJson(ctx.res, 201, { ok: true, user: sanitizeUser(newUser) }, ctx.req);
 });
 
@@ -292,7 +317,13 @@ router.add("DELETE", "/users/:id", (ctx) => {
   const deletedUser = ws.users.splice(userIndex, 1)[0];
   store.set(ws);
 
-  audit.record({ userId: session.userId, action: "user.delete", target: userId, ip: ctx.ip });
+  audit.record({
+    userId: session.userId,
+    action: "user.delete",
+    target: userId,
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
   sendJson(ctx.res, 200, { ok: true, deleted: sanitizeUser(deletedUser) }, ctx.req);
 });
 
@@ -317,18 +348,34 @@ router.add("POST", "/users/:id/change-password", async (ctx) => {
     return sendJson(ctx.res, 403, { error: "forbidden", message: "无权修改他人密码" }, ctx.req);
   }
 
+  // 如果用户改自己的密码，必须提供并验证当前密码
+  if (targetUserId === session.userId) {
+    if (!body.currentPassword) {
+      return sendJson(ctx.res, 400, { error: "invalid_input", message: "修改自己的密码时必须提供当前密码" }, ctx.req);
+    }
+    const valid = await auth.verifyPassword(body.currentPassword, targetUser.password);
+    if (!valid) {
+      return sendJson(ctx.res, 401, { error: "invalid_password", message: "当前密码错误" }, ctx.req);
+    }
+  }
+
   // 修改密码
   targetUser.password = bcrypt.hashSync(body.newPassword, 10);
   store.set(ws);
+
+  // 撤销该用户的所有旧 session，强制重新登录
+  const revokedCount = auth.revokeUserSessions(targetUserId);
 
   audit.record({
     userId: session.userId,
     action: "user.change_password",
     target: targetUserId,
     ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+    detail: `revoked ${revokedCount} sessions`,
   });
 
-  sendJson(ctx.res, 200, { ok: true }, ctx.req);
+  sendJson(ctx.res, 200, { ok: true, revokedSessions: revokedCount }, ctx.req);
 });
 
 // ─── Paginated endpoints ───
@@ -394,7 +441,13 @@ router.add("PATCH", "/customers/:id", async (ctx) => {
   if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
   Object.assign(customer, body, { id: customer.id });
   store.set(ws);
-  audit.record({ userId: session.userId, action: "customer.patch", target: ctx.params.id, ip: ctx.ip });
+  audit.record({
+    userId: session.userId,
+    action: "customer.patch",
+    target: ctx.params.id,
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
   sendJson(ctx.res, 200, { ok: true, customer }, ctx.req);
 });
 
@@ -410,7 +463,13 @@ router.add("PATCH", "/tasks/:id", async (ctx) => {
   if (!task) return sendJson(ctx.res, 404, { error: "not_found", message: "任务不存在" }, ctx.req);
   Object.assign(task, body, { id: task.id });
   store.set(ws);
-  audit.record({ userId: session.userId, action: "task.patch", target: ctx.params.id, ip: ctx.ip });
+  audit.record({
+    userId: session.userId,
+    action: "task.patch",
+    target: ctx.params.id,
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
   sendJson(ctx.res, 200, { ok: true, task }, ctx.req);
 });
 
@@ -423,7 +482,12 @@ router.add("PATCH", "/workspace/meta", async (ctx) => {
   const ws = store.get();
   ws.meta = { ...ws.meta, ...body };
   store.set(ws);
-  audit.record({ userId: session.userId, action: "workspace.meta.patch", ip: ctx.ip });
+  audit.record({
+    userId: session.userId,
+    action: "workspace.meta.patch",
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
   sendJson(ctx.res, 200, { ok: true, meta: ws.meta }, ctx.req);
 });
 
@@ -440,7 +504,12 @@ router.add("PATCH", "/workspace/ai", async (ctx) => {
   }
   ws.ai = { ...ws.ai, ...body };
   store.set(ws);
-  audit.record({ userId: session.userId, action: "workspace.ai.patch", ip: ctx.ip });
+  audit.record({
+    userId: session.userId,
+    action: "workspace.ai.patch",
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
   sendJson(ctx.res, 200, { ok: true, ai: { ...ws.ai, apiKey: enc.mask(ws.ai.apiKey) } }, ctx.req);
 });
 
@@ -459,6 +528,8 @@ async function callAi(ctx, mode, customer) {
       action: customer ? `ai.generate.${mode}` : "ai.test",
       target: customer ? customer.id : null,
       ip: ctx.ip,
+      userAgent: ctx.req.headers["user-agent"],
+      result: "success",
     });
     sendJson(ctx.res, 200, { ok: true, content: text }, ctx.req);
   } catch (err) {
@@ -467,6 +538,8 @@ async function callAi(ctx, mode, customer) {
       action: customer ? `ai.generate.${mode}.fail` : "ai.test.fail",
       target: customer ? customer.id : null,
       ip: ctx.ip,
+      userAgent: ctx.req.headers["user-agent"],
+      result: "fail",
       detail: err.code || "error",
     });
     if (err.code === "ai_not_configured") {

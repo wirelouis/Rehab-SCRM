@@ -51,6 +51,17 @@ function deleteSession(token) {
   sessions.delete(token);
 }
 
+function revokeUserSessions(userId) {
+  let count = 0;
+  for (const [token, session] of sessions) {
+    if (session.userId === userId) {
+      sessions.delete(token);
+      count++;
+    }
+  }
+  return count;
+}
+
 function checkRateLimit(ip) {
   const now = Date.now();
   let record = loginAttempts.get(ip);
@@ -99,6 +110,7 @@ module.exports = {
   createSession,
   getSession,
   deleteSession,
+  revokeUserSessions,
   checkRateLimit,
   hashPassword,
   verifyPassword,

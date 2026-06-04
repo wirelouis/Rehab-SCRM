@@ -8,7 +8,7 @@ function ensureDir() {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
-function record({ userId, action, target, ip, detail }) {
+function record({ userId, action, target, ip, detail, userAgent, result }) {
   ensureDir();
   const entry = {
     timestamp: new Date().toISOString(),
@@ -16,6 +16,8 @@ function record({ userId, action, target, ip, detail }) {
     action,
     target: target || null,
     ip: ip || "unknown",
+    userAgent: userAgent || "unknown",
+    result: result || "success",
     detail: detail || null,
   };
   fs.appendFileSync(AUDIT_FILE, JSON.stringify(entry) + "\n");

@@ -172,8 +172,13 @@ test("POST /users/:id/change-password: user can change own password", async () =
   const sessionRes = await request("GET", "/auth/session", null, token);
   const userId = sessionRes.body.userId;
 
-  // 修改自己的密码
-  const res = await request("POST", `/users/${userId}/change-password`, { newPassword: "newpass123" }, token);
+  // 修改自己的密码（需要提供当前密码）
+  const res = await request(
+    "POST",
+    `/users/${userId}/change-password`,
+    { currentPassword: "therapist123", newPassword: "newpass123" },
+    token
+  );
   assert.equal(res.status, 200);
   assert.equal(res.body.ok, true);
 
@@ -184,7 +189,12 @@ test("POST /users/:id/change-password: user can change own password", async () =
 
   // 改回原密码
   const token2 = loginRes.body.token;
-  await request("POST", `/users/${userId}/change-password`, { newPassword: "therapist123" }, token2);
+  await request(
+    "POST",
+    `/users/${userId}/change-password`,
+    { currentPassword: "newpass123", newPassword: "therapist123" },
+    token2
+  );
 });
 
 test("POST /users/:id/change-password: owner can change others password", async () => {
