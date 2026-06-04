@@ -43,13 +43,16 @@ npm install
 npm run dev
 ```
 
-打开 http://localhost:5173 ，使用预置账号登录：
+打开 http://localhost:5173 。
 
-| 角色     | 账号      | 密码         |
-| -------- | --------- | ------------ |
-| 门店老板 | boss      | boss123456   |
-| 运营主管 | ops       | ops123456    |
-| 治疗师   | therapist | therapist123 |
+**开发模式**：后端会自动创建种子数据（boss/ops/therapist），前端会显示快速登录按钮。
+
+**生产模式**：首次部署前需先运行初始化脚本创建管理员账号：
+
+```bash
+cd backend
+node init-admin.js  # 交互式创建第一个 owner 账号
+```
 
 > Vite dev server 已配置 `/api` → `127.0.0.1:3030` 的代理，登录页 API Base 直接填 `/api` 即可，无需写绝对地址。
 
@@ -93,15 +96,17 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 ### 前端
 
-| 变量            | 默认         | 说明                                       |
-| --------------- | ------------ | ------------------------------------------ |
-| `VITE_API_BASE` | `/api`       | 后端 API 前缀。生产推荐 `/api`，走反代同源 |
-| `VITE_APP_NAME` | `Rehab SCRM` | 应用名（标题栏 / PWA manifest）            |
+| 变量                     | 默认         | 说明                                                              |
+| ------------------------ | ------------ | ----------------------------------------------------------------- |
+| `VITE_API_BASE`          | `/api`       | 后端 API 前缀。生产推荐 `/api`，走反代同源                        |
+| `VITE_APP_NAME`          | `Rehab SCRM` | 应用名（标题栏 / PWA manifest）                                   |
+| `VITE_ENABLE_DEMO_LOGIN` | `false`      | 是否显示快速登录按钮（开发环境设为 `true`，生产环境必须 `false`） |
 
 ### 后端
 
 | 变量                  | 默认             | 说明                                                       |
 | --------------------- | ---------------- | ---------------------------------------------------------- |
+| `NODE_ENV`            | —                | 设为 `production` 禁用自动 seed                            |
 | `PORT`                | `3030`           | 监听端口                                                   |
 | `HOST`                | `127.0.0.1`      | 监听地址。Docker 内必须设为 `0.0.0.0`                      |
 | `SESSION_TTL_HOURS`   | `24`             | Session 有效期（小时）                                     |

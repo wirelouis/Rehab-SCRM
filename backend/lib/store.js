@@ -284,10 +284,18 @@ function load() {
   // 默认从 JSON 读取
   ensureDir(DATA_DIR);
   if (!fs.existsSync(DATA_FILE)) {
-    const seed = require("../seed")();
-    writeSync(seed);
-    cache = seed;
-    return cache;
+    // 仅在非生产环境下才自动 seed
+    if (process.env.NODE_ENV !== "production") {
+      log("info", "workspace.json not found, seeding initial data (development mode)");
+      const seed = require("../seed")();
+      writeSync(seed);
+      cache = seed;
+      return cache;
+    } else {
+      // 生产环境下抛出错误，提示管理员运行 init-admin.js
+      log("error", "workspace.json not found in production mode. Please run init-admin.js first.");
+      throw new Error("workspace.json not found. Run init-admin.js to initialize.");
+    }
   }
   try {
     cache = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));

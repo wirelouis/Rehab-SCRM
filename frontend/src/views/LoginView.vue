@@ -18,13 +18,15 @@ const workspace = useWorkspaceStore();
 const ui = useUIStore();
 
 const form = reactive({
-  account: "boss",
-  password: "boss123456",
+  account: "",
+  password: "",
   apiBase: workspace.sync.apiBase || "/api",
   workspaceCode: workspace.sync.workspaceCode || "rehab-jingan-001",
 });
 const submitting = ref(false);
 const error = ref("");
+
+const enableDemoLogin = import.meta.env.VITE_ENABLE_DEMO_LOGIN === "true";
 
 const quickAccounts = [
   { label: "门店老板", account: "boss", password: "boss123456" },
@@ -139,7 +141,7 @@ async function submit() {
         </Button>
       </form>
 
-      <div class="mt-8 space-y-3">
+      <div v-if="enableDemoLogin" class="mt-8 space-y-3">
         <p class="text-xs font-medium uppercase tracking-wider text-muted-foreground">快速登录（开发种子账号）</p>
         <div class="grid gap-2">
           <button
