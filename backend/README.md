@@ -33,6 +33,8 @@ node init-admin.js
 该脚本会创建第一个 `owner` 管理员账号。默认 seed 不再包含客户、任务、随访、活动、手机号或患者演示数据。
 如果当前只有空的 `workspace.json` 或空 SQLite 库，脚本会直接补齐第一个管理员；如果已经存在用户，脚本会拒绝覆盖。
 
+自动化部署可以设置 `INIT_ADMIN_NON_INTERACTIVE=1`，并提供 `WORKSPACE_CODE`、`INIT_ADMIN_ACCOUNT`、`INIT_ADMIN_PASSWORD`、`INIT_ADMIN_NAME` 等环境变量后运行同一个脚本。
+
 ## 核心接口
 
 - `GET /health`：健康检查

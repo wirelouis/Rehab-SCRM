@@ -158,6 +158,76 @@ test("created user is visible from GET /users", async () => {
   assert.equal(list.body.items[0].password, undefined);
 });
 
+test("created customer and task are visible from paginated lists", async () => {
+  const cookie = await login();
+
+  const user = await request("POST", "/users", {
+    cookie,
+    body: {
+      account: "flowtherapist",
+      password: "password123",
+      name: "Flow Therapist",
+      title: "Therapist",
+      role: "therapist",
+    },
+  });
+  assert.equal(user.status, 201);
+
+  const customer = await request("POST", "/customers", {
+    cookie,
+    body: {
+      name: "Flow Customer",
+      gender: "女",
+      age: 32,
+      phone: "",
+      source: "integration",
+      stage: "初诊建档",
+      status: "治疗中",
+      riskLevel: 2,
+      issue: "shoulder",
+      goal: "mobility",
+      tags: ["integration"],
+      operationsOwnerId: TEST_ACCOUNTS.owner.id,
+      therapistId: user.body.user.id,
+      packageValue: 0,
+      expectedRenewalValue: 0,
+      lastVisit: "2026-06-04",
+      adherence: "中",
+      intentScore: 80,
+      summary: "integration customer",
+      memberMessage: "",
+      teamPlan: "",
+    },
+  });
+  assert.equal(customer.status, 201, `customer create failed: ${JSON.stringify(customer.body)}`);
+
+  const task = await request("POST", "/tasks", {
+    cookie,
+    body: {
+      customerId: customer.body.customer.id,
+      title: "Flow Task",
+      type: "integration",
+      dueDate: "2026-06-05",
+      priority: "medium",
+      status: "open",
+      assignedRole: "therapist",
+      assignedUserId: user.body.user.id,
+      note: "integration task",
+    },
+  });
+  assert.equal(task.status, 201, `task create failed: ${JSON.stringify(task.body)}`);
+
+  const customers = await request("GET", "/customers?search=Flow&page=1&pageSize=20", { cookie });
+  assert.equal(customers.status, 200);
+  assert.equal(customers.body.total, 1);
+  assert.equal(customers.body.items[0].id, customer.body.customer.id);
+
+  const tasks = await request("GET", "/tasks?search=Flow&page=1&pageSize=20", { cookie });
+  assert.equal(tasks.status, 200);
+  assert.equal(tasks.body.total, 1);
+  assert.equal(tasks.body.items[0].id, task.body.task.id);
+});
+
 test("granular workspace config endpoints are readable without full workspace export", async () => {
   const cookie = await login();
 

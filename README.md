@@ -13,6 +13,8 @@ Rehab-SCRM 是一个面向康复门店的客户关系与任务协作系统，包
 | Docker         | 生产部署推荐       |
 | Docker Compose | 生产部署推荐       |
 
+仓库提供 `.nvmrc` 和 `.node-version`，CI 与 Docker 镜像均使用 Node 20。若本机装了 `nvm`、`fnm` 或 Volta，请先切到 Node 20 再安装依赖。
+
 Windows PowerShell 如果拦截 `npm.ps1`，请使用 `npm.cmd`。
 
 ## 首次本地启动
@@ -119,6 +121,18 @@ scrm.example.com {
 docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js
 ```
 
+自动化部署也可以使用非交互模式：
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm --no-deps \
+  -e INIT_ADMIN_NON_INTERACTIVE=1 \
+  -e WORKSPACE_CODE=rehab-prod-001 \
+  -e INIT_ADMIN_ACCOUNT=owner \
+  -e INIT_ADMIN_PASSWORD='replace-with-strong-password' \
+  -e INIT_ADMIN_NAME='门店管理员' \
+  backend node init-admin.js
+```
+
 4. 启动服务：
 
 ```bash
@@ -170,6 +184,7 @@ docker compose -f docker-compose.prod.yml up -d
 ```powershell
 npm.cmd run lint
 npm.cmd run test
+npm.cmd run check:prod-env
 npm.cmd run format:check
 ```
 
@@ -199,6 +214,15 @@ npm.cmd run lint
 - 普通前端启动使用 `/auth/session`、`/workspace/meta`、`/workspace/ai`、`/workspace/permissions`、`/customers`、`/tasks`、`/activities` 等细粒度接口。
 - 生产 CORS 不默认允许 localhost，必须在 `.env` 的 `CORS_ORIGINS` 写真实域名。
 - 不要提交 `.env`、`backend/data`、`data`、日志、快照或备份文件。
+
+## 上线前验收
+
+上线前建议按 [生产上线验收清单](docs/production-checklist.md) 逐项检查。至少需要完成：
+
+- 在干净 clone 或新目录中完成依赖安装、管理员初始化、本地前后端启动和核心业务流。
+- 使用真实 `.env` 运行 `npm.cmd run check:prod-env`。
+- 在有 Docker 的机器上运行 `docker compose --env-file .env -f docker-compose.prod.yml config`，再完成首次初始化、`up -d --build`、健康检查和备份目录检查。
+- 确认登录页没有演示账号入口，AI Key masked 值不会被当成新密钥保存，用户/客户/任务分页筛选和角色权限表现符合预期。
 
 ## npm registry 策略
 

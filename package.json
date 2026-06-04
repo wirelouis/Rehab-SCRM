@@ -9,8 +9,13 @@
     "test:frontend": "cd frontend && npm run test:unit",
     "test:backend": "cd backend && npm test",
     "build:frontend": "cd frontend && npm run build",
+    "check:prod-env": "node scripts/check-production-env.js",
     "format:check": "prettier --check \"**/*\" --ignore-unknown",
     "format": "prettier --write ."
+  },
+  "engines": {
+    "node": ">=20",
+    "npm": ">=10"
   },
   "devDependencies": {
     "husky": "^9.1.7",

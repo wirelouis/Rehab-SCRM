@@ -289,6 +289,7 @@ test("核心流程：登录 → 新建客户 → 加跟进 → 完成任务", as
 
   // 1. 登录
   await page.goto("/");
+  await expect(page.getByText(/快速登录|演示账号|演示密码|e2e-owner-password|owner123|password123/)).toHaveCount(0);
   await page.fill("#login-api", "http://localhost:5173");
   await page.fill("#login-account", "e2e-owner");
   await page.fill("#login-password", "e2e-owner-password");

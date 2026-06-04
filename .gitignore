@@ -15,6 +15,9 @@ coverage/
 backend/data/*
 !backend/data/.gitkeep
 
+# Production Docker data, logs, snapshots, and backups
+data/
+
 # Husky internals (the hooks themselves are tracked)
 .husky/_/
 

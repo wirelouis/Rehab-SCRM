@@ -16,6 +16,7 @@ const bcrypt = require("bcryptjs");
 
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "workspace.json");
+const NON_INTERACTIVE = process.env.INIT_ADMIN_NON_INTERACTIVE === "1";
 
 function ensureDir(dir) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -149,10 +150,89 @@ function questionSecret(prompt) {
   });
 }
 
+function validateAdminInput(input) {
+  const errors = [];
+  if (!input.workspaceCode || input.workspaceCode.trim().length === 0) {
+    errors.push("WORKSPACE_CODE 不能为空");
+  }
+  if (!input.account || input.account.trim().length < 3) {
+    errors.push("INIT_ADMIN_ACCOUNT 不能为空，且至少 3 个字符");
+  }
+  if (!input.password || input.password.length < 6) {
+    errors.push("INIT_ADMIN_PASSWORD 不能为空，且至少 6 个字符");
+  }
+  return errors;
+}
+
+function buildWorkspace(existing, input) {
+  return {
+    ...existing,
+    workspaceCode: input.workspaceCode.trim(),
+    meta: {
+      ...(existing.meta || {}),
+      clinicName: input.clinicName?.trim() || existing.meta?.clinicName || "康复门店",
+      branchName: input.branchName?.trim() || existing.meta?.branchName || "",
+      servicePhone: existing.meta?.servicePhone || "",
+      address: existing.meta?.address || "",
+      lastSavedAt: existing.meta?.lastSavedAt || "",
+    },
+    users: [
+      {
+        id: `user-${Date.now()}`,
+        account: input.account.trim(),
+        password: bcrypt.hashSync(input.password, 10),
+        name: input.name?.trim() || input.account.trim(),
+        title: input.title?.trim() || "管理员",
+        role: "owner",
+      },
+    ],
+    customers: existing.customers || [],
+    tasks: existing.tasks || [],
+    activities: existing.activities || [],
+  };
+}
+
+function printSuccess(workspace, account) {
+  console.log("\n初始化完成。");
+  console.log(`workspace.json：${DATA_FILE}`);
+  console.log(`门店编码：${workspace.workspaceCode}`);
+  console.log(`管理员账号：${account.trim()}`);
+  console.log("\n现在可以启动后端服务：");
+  console.log("npm.cmd run dev");
+}
+
+function nonInteractiveInput(existing) {
+  const input = {
+    workspaceCode: process.env.WORKSPACE_CODE || existing.workspaceCode || "",
+    clinicName: process.env.CLINIC_NAME || existing.meta?.clinicName || "",
+    branchName: process.env.BRANCH_NAME || existing.meta?.branchName || "",
+    account: process.env.INIT_ADMIN_ACCOUNT || "",
+    password: process.env.INIT_ADMIN_PASSWORD || "",
+    name: process.env.INIT_ADMIN_NAME || "",
+    title: process.env.INIT_ADMIN_TITLE || "",
+  };
+  const errors = validateAdminInput(input);
+  if (errors.length > 0) {
+    console.error("非交互初始化参数不完整：");
+    errors.forEach((err) => console.error(`- ${err}`));
+    process.exit(1);
+  }
+  return input;
+}
+
 async function main() {
   const existing = baseWorkspace();
 
   console.log("Rehab-SCRM 管理员初始化\n");
+
+  if (NON_INTERACTIVE) {
+    const input = nonInteractiveInput(existing);
+    const workspace = buildWorkspace(existing, input);
+    writeWorkspace(workspace);
+    printSuccess(workspace, input.account);
+    rl.close();
+    return;
+  }
 
   const workspaceCodeInput = await questionWithDefault("门店编码", existing.workspaceCode || "");
   const workspaceCode = workspaceCodeInput.trim() || existing.workspaceCode || "";
@@ -189,40 +269,18 @@ async function main() {
 
   rl.close();
 
-  const workspace = {
-    ...existing,
+  const workspace = buildWorkspace(existing, {
     workspaceCode,
-    meta: {
-      ...(existing.meta || {}),
-      clinicName: clinicNameInput.trim() || existing.meta?.clinicName || "康复门店",
-      branchName: branchNameInput.trim() || existing.meta?.branchName || "",
-      servicePhone: existing.meta?.servicePhone || "",
-      address: existing.meta?.address || "",
-      lastSavedAt: existing.meta?.lastSavedAt || "",
-    },
-    users: [
-      {
-        id: `user-${Date.now()}`,
-        account: account.trim(),
-        password: bcrypt.hashSync(password, 10),
-        name: name.trim() || account.trim(),
-        title: title.trim() || "管理员",
-        role: "owner",
-      },
-    ],
-    customers: existing.customers || [],
-    tasks: existing.tasks || [],
-    activities: existing.activities || [],
-  };
+    clinicName: clinicNameInput,
+    branchName: branchNameInput,
+    account,
+    password,
+    name,
+    title,
+  });
 
   writeWorkspace(workspace);
-
-  console.log("\n初始化完成。");
-  console.log(`workspace.json：${DATA_FILE}`);
-  console.log(`门店编码：${workspaceCode}`);
-  console.log(`管理员账号：${account.trim()}`);
-  console.log("\n现在可以启动后端服务：");
-  console.log("npm.cmd run dev");
+  printSuccess(workspace, account);
 }
 
 main().catch((err) => {

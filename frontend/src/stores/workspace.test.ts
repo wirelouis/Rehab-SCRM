@@ -1,7 +1,16 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { setActivePinia, createPinia } from "pinia";
 import { useWorkspaceStore, type Customer, type Task } from "@/stores/workspace";
 import { today, addDays } from "@/composables/useDates";
+import * as workspaceApi from "@/api/workspace";
+
+vi.mock("@/api/workspace", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/workspace")>();
+  return {
+    ...actual,
+    patchAi: vi.fn(async () => ({ ok: true })),
+  };
+});
 
 function seedCustomer(over: Partial<Customer> = {}): Omit<Customer, "id" | "followups" | "ai"> {
   return {
@@ -34,6 +43,7 @@ describe("workspace store", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     localStorage.clear();
+    vi.mocked(workspaceApi.patchAi).mockClear();
   });
 
   it("starts with empty collections and default permissions", () => {
@@ -238,6 +248,28 @@ describe("workspace store", () => {
     const parsed = JSON.parse(raw!);
     expect(parsed.users[0].password).toBeUndefined();
     expect(parsed.ai.apiKey).toBe("");
+  });
+
+  it("saveAiToBackend strips masked key but sends newly typed plain key", async () => {
+    const store = useWorkspaceStore();
+    store.data.sync.backendConnected = true;
+    store.data.ai = {
+      enabled: true,
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4o-mini",
+      apiKey: "******abcd",
+      temperature: 0.4,
+      lastCheckedAt: "",
+    };
+
+    await store.saveAiToBackend();
+    let payload = vi.mocked(workspaceApi.patchAi).mock.calls.at(-1)?.[0];
+    expect(payload).not.toHaveProperty("apiKey");
+
+    store.data.ai.apiKey = "sk-new-secret";
+    await store.saveAiToBackend();
+    payload = vi.mocked(workspaceApi.patchAi).mock.calls.at(-1)?.[0];
+    expect(payload?.apiKey).toBe("sk-new-secret");
   });
 
   it("clearLocal() wipes localStorage and resets workspace", () => {

@@ -63,11 +63,18 @@ services:
       - ./data/backups:/backups
     entrypoint: >
       /bin/sh -c "
-        apk add --no-cache tar gzip findutils &&
         while true; do
           ts=$$(date +%Y%m%d-%H%M%S);
-          tar -czf /backups/rehab-scrm-$$ts.tar.gz -C /source workspace snapshots;
-          find /backups -type f -name 'rehab-scrm-*.tar.gz' -mtime +7 -delete;
+          dirs='';
+          for dir in workspace snapshots; do
+            if [ -d /source/$$dir ]; then dirs=\"$$dirs $$dir\"; fi;
+          done;
+          if [ -n \"$$dirs\" ]; then
+            tar -czf /backups/rehab-scrm-$$ts.tar.gz -C /source $$dirs;
+          else
+            echo 'No backup source directories yet, waiting for backend data.';
+          fi;
+          find /backups -type f -name 'rehab-scrm-*.tar.gz' -mtime +7 -exec rm -f {} \\;;
           sleep 86400;
         done
       "
