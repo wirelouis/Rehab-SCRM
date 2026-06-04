@@ -1,95 +1,74 @@
 # Rehab-SCRM
 
-Rehab-SCRM 是一个面向康复门店的客户关系与任务协作系统，包含 Vue 前端、Node.js 后端和 SQLite 数据库。项目默认不内置演示账号、客户、任务、患者信息或手机号样例数据；首次使用必须初始化真实管理员账号。
+Rehab-SCRM 是面向康复门店、康复治疗诊所和小型连锁机构的客户关系与任务协作系统。它把客户建档、跟进记录、治疗师任务、续费提醒、权限管理和 AI 辅助配置放在同一个后台里，方便老板、运营和治疗师协同工作。
 
-## 运行环境
+系统默认不内置任何演示账号、演示密码、客户资料、患者信息、手机号或任务数据。第一次部署必须创建你自己的真实管理员账号。
 
-推荐版本：
+## 推荐部署方式
 
-| 组件           | 版本               |
-| -------------- | ------------------ |
-| Node.js        | 20 LTS             |
-| npm            | 随 Node.js 20 安装 |
-| Docker         | 生产部署推荐       |
-| Docker Compose | 生产部署推荐       |
+正式使用请优先采用 Docker Compose 部署。这样前端、后端、数据库文件、HTTPS 反向代理和备份服务都由同一套配置管理，后续更新也更稳定。
 
-仓库提供 `.nvmrc` 和 `.node-version`，CI 与 Docker 镜像均使用 Node 20。若本机装了 `nvm`、`fnm` 或 Volta，请先切到 Node 20 再安装依赖。
+本地 Windows 或 macOS 启动只建议用于开发、调试或试运行，放在本文后面的“本地调试”部分。
 
-Windows PowerShell 如果拦截 `npm.ps1`，请使用 `npm.cmd`。
+## 你需要准备什么
 
-## 首次本地启动
+| 准备项                   | 用途                             | 建议                                                    |
+| ------------------------ | -------------------------------- | ------------------------------------------------------- |
+| 一台 Linux 服务器        | 运行系统服务                     | Ubuntu、Debian、Rocky Linux 等常见发行版均可            |
+| 域名                     | 让门店人员通过浏览器访问系统     | 例如 `scrm.your-clinic.com`，并把 DNS 指向服务器公网 IP |
+| Docker 与 Docker Compose | 启动前端、后端、Caddy 和备份服务 | 建议使用 Docker 官方安装方式                            |
+| Git                      | 获取项目代码                     | 服务器上执行 `git clone`                                |
+| 一份安全密码             | 创建第一个老板/管理员账号        | 不要使用门店电话、生日或简单连续数字                    |
 
-1. 安装依赖：
+Node.js 20 只在本地调试或运行辅助检查脚本时需要。生产容器里已经使用 Node 20 镜像。
 
-```powershell
-cd D:\download\Rehab-SCRM
-npm.cmd install
+## 生产部署总览
 
-cd frontend
-npm.cmd install
+下面的命令都在服务器上执行。示例假设项目放在 `/opt/rehab-scrm`，你可以换成自己的目录。
 
-cd ..\backend
-npm.cmd install
+完整流程是：
+
+1. 获取代码。
+2. 填写生产环境变量。
+3. 配置域名和 HTTPS。
+4. 创建第一个管理员。
+5. 启动服务。
+6. 登录并完成上线检查。
+
+## 1. 获取代码
+
+在服务器上选择一个存放项目的目录：
+
+```bash
+cd /opt
+git clone https://github.com/wirelouis/Rehab-SCRM.git rehab-scrm
+cd rehab-scrm
 ```
 
-2. 准备本地环境变量：
+成功后，你应该能看到 `docker-compose.prod.yml`、`docker/`、`backend/`、`frontend/` 等文件和目录。
 
-```powershell
-cd D:\download\Rehab-SCRM
-Copy-Item .env.example .env
+如果提示 `git: command not found`，说明服务器还没有安装 Git，请先通过系统包管理器安装，例如 Ubuntu/Debian 使用：
+
+```bash
+sudo apt update
+sudo apt install -y git
 ```
 
-本地开发可以保留 `VITE_API_BASE=/api`。如果需要保存 AI Key，请把 `.env` 里的 `ENCRYPTION_KEY` 改成 64 位 hex 字符串：
+## 2. 填写生产环境变量
 
-```powershell
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-```
-
-3. 初始化第一个管理员：
-
-```powershell
-cd D:\download\Rehab-SCRM\backend
-npm.cmd install
-node init-admin.js
-```
-
-4. 启动后端：
-
-```powershell
-cd D:\download\Rehab-SCRM\backend
-npm.cmd run dev
-```
-
-5. 另开一个终端启动前端：
-
-```powershell
-cd D:\download\Rehab-SCRM\frontend
-npm.cmd run dev
-```
-
-打开：
-
-```text
-http://localhost:5173/
-```
-
-前端开发服务器会把 `/api` 代理到 `http://127.0.0.1:3030`。
-
-## 生产 Docker 部署
-
-1. 准备环境变量：
+复制环境变量模板：
 
 ```bash
 cp .env.example .env
 ```
 
-必须修改：
+打开 `.env`，至少修改这些内容：
 
-| 变量                | 说明                                              |
-| ------------------- | ------------------------------------------------- |
-| `CORS_ORIGINS`      | 改成真实访问域名，例如 `https://scrm.example.com` |
-| `ENCRYPTION_KEY`    | 64 位 hex 字符串，用于加密 AI API Key             |
-| `SESSION_TTL_HOURS` | 会话有效期，默认 24 小时                          |
+| 变量                | 必须怎么填                                              | 为什么重要                     |
+| ------------------- | ------------------------------------------------------- | ------------------------------ |
+| `CORS_ORIGINS`      | 填你的正式访问地址，例如 `https://scrm.your-clinic.com` | 后端只允许这个来源的浏览器访问 |
+| `ENCRYPTION_KEY`    | 填 64 位 hex 字符串                                     | 用于加密保存 AI API Key        |
+| `SESSION_TTL_HOURS` | 通常保留 `24`                                           | 控制登录有效期                 |
 
 生成 `ENCRYPTION_KEY`：
 
@@ -97,71 +76,145 @@ cp .env.example .env
 openssl rand -hex 32
 ```
 
-没有 `openssl` 时可以用：
+如果服务器没有 `openssl`，也可以临时使用 Node.js 生成：
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-2. 配置域名和证书：
+如果服务器已经安装 Node.js，可以运行生产环境检查：
 
-编辑 `docker/Caddyfile`，把 `:443` 改成真实域名，例如：
-
-```text
-scrm.example.com {
+```bash
+npm run check:prod-env
 ```
 
-如果需要 ACME 通知邮箱，取消文件顶部 `email` 注释并填写真实邮箱。
+成功时会看到“生产环境检查通过”。如果提示 `your-domain.com`、`ENCRYPTION_KEY` 占位值或 localhost，请回到 `.env` 按提示修改。
 
-3. 初始化管理员：
+这一步是推荐检查项，不是 Docker 启动前置条件。只安装 Docker 的生产服务器也可以继续后续步骤；GitHub Actions 会在发布前执行同一项检查。
 
-生产空数据不能直接启动服务，必须先在容器内创建第一个 owner：
+## 3. 配置域名和 HTTPS
+
+项目使用 Caddy 自动申请 HTTPS 证书。编辑 `docker/Caddyfile`：
+
+```bash
+nano docker/Caddyfile
+```
+
+把文件里的 `:443` 改成你的正式域名：
+
+```text
+scrm.your-clinic.com {
+```
+
+如果你希望接收证书续期通知，可以把顶部的邮箱注释打开并填写真实邮箱：
+
+```text
+email admin@your-clinic.com
+```
+
+保存后，确认域名 DNS 已经指向这台服务器。否则 Caddy 无法申请证书，浏览器也无法访问。
+
+启动前可以先验证 Docker Compose 配置：
+
+```bash
+docker compose --env-file .env -f docker-compose.prod.yml config
+```
+
+如果命令能输出完整配置且没有报错，说明 compose 文件、环境变量文件和基础语法都能被 Docker 识别。
+
+## 4. 创建第一个管理员
+
+生产环境空数据不能直接启动。你必须先创建第一个“老板/管理员（owner）”账号。这个账号拥有用户管理、权限配置、系统设置等最高权限。
+
+第一次部署时，先构建后端镜像：
+
+```bash
+docker compose -f docker-compose.prod.yml build backend
+```
+
+交互式初始化：
 
 ```bash
 docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js
 ```
 
-自动化部署也可以使用非交互模式：
+脚本会依次询问：
+
+- 门店编码：用于区分不同门店或工作区。建议格式如 `clinic-shanghai-001`。
+- 门店/机构正式名称：填写诊所或门店对外使用的真实名称。
+- 分店名称：没有分店可以留空。
+- 管理员登录账号：至少 3 个字符。
+- 管理员密码：至少 8 个字符，需要输入两次确认。
+- 管理员姓名：可选。
+
+最后会显示确认摘要。输入 `yes` 才会写入数据；输入其他内容会取消，不会创建账号。
+
+自动化部署可以使用非交互模式：
 
 ```bash
 docker compose -f docker-compose.prod.yml run --rm --no-deps \
   -e INIT_ADMIN_NON_INTERACTIVE=1 \
-  -e WORKSPACE_CODE=rehab-prod-001 \
+  -e WORKSPACE_CODE=clinic-shanghai-001 \
+  -e CLINIC_NAME='某某康复中心' \
   -e INIT_ADMIN_ACCOUNT=owner \
-  -e INIT_ADMIN_PASSWORD='replace-with-strong-password' \
-  -e INIT_ADMIN_NAME='门店管理员' \
+  -e INIT_ADMIN_PASSWORD='replace-with-a-strong-password' \
+  -e INIT_ADMIN_NAME='门店负责人' \
   backend node init-admin.js
 ```
 
-4. 启动服务：
+如果脚本提示“已经存在用户”，说明系统已经初始化过。不要直接删除数据目录，先确认备份策略。
+
+## 5. 启动服务
+
+执行：
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-5. 查看状态：
+成功后查看服务状态：
 
 ```bash
 docker compose -f docker-compose.prod.yml ps
-docker compose -f docker-compose.prod.yml logs -f backend
 ```
 
-## 生产数据目录
+你应该看到 `frontend`、`backend`、`caddy`、`backup` 都处于运行状态。`backend` 健康检查通过后，前端才会对外服务。
 
-`docker-compose.prod.yml` 默认把数据写到项目目录下：
+如果某个服务反复重启，先看日志：
 
-| 宿主机目录         | 容器目录              | 内容              |
-| ------------------ | --------------------- | ----------------- |
-| `./data/workspace` | `/app/data`           | SQLite、JSON 镜像 |
-| `./data/logs`      | `/app/data/logs`      | 后端日志          |
-| `./data/snapshots` | `/app/data/snapshots` | 应用快照          |
-| `./data/backups`   | `/backups`            | 每日压缩备份      |
+```bash
+docker compose -f docker-compose.prod.yml logs -f backend
+docker compose -f docker-compose.prod.yml logs -f caddy
+```
 
-这些目录不要提交到 Git。
+## 6. 首次登录
 
-## 备份与恢复
+在浏览器访问你的域名：
 
-生产 compose 内置 `backup` 服务，每天把 `workspace` 和 `snapshots` 打包到 `./data/backups`，默认保留 7 天。
+```text
+https://scrm.your-clinic.com
+```
+
+使用刚才创建的管理员账号和密码登录。登录页不会显示快速登录、演示账号或密码提示。
+
+第一次登录后建议立刻完成：
+
+- 进入“用户管理”，创建运营和治疗师账号。
+- 进入“系统设置”，确认门店信息、权限矩阵和 AI 配置。
+- 新建一个真实客户，再创建或完成一条任务，确认业务流程可用。
+
+## 7. 数据目录、备份和恢复
+
+生产数据默认保存在项目目录下的 `data/` 中：
+
+| 宿主机目录         | 容器目录              | 内容                      |
+| ------------------ | --------------------- | ------------------------- |
+| `./data/workspace` | `/app/data`           | SQLite 数据库和 JSON 镜像 |
+| `./data/logs`      | `/app/data/logs`      | 后端日志                  |
+| `./data/snapshots` | `/app/data/snapshots` | 应用快照                  |
+| `./data/backups`   | `/backups`            | 每日压缩备份              |
+
+`backup` 服务会每天把 `workspace` 和 `snapshots` 打包到 `data/backups`，默认保留 7 天。
 
 手动备份：
 
@@ -169,7 +222,7 @@ docker compose -f docker-compose.prod.yml logs -f backend
 tar -czf rehab-scrm-manual-backup.tar.gz -C data workspace snapshots
 ```
 
-恢复前请先停服务并备份当前数据：
+恢复前请先停服务，并保留当前数据的一份副本：
 
 ```bash
 docker compose -f docker-compose.prod.yml down
@@ -177,84 +230,195 @@ tar -xzf rehab-scrm-manual-backup.tar.gz -C data
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-## 常用命令
+## 8. 更新系统
 
-根目录：
+更新前先备份：
 
-```powershell
-npm.cmd run lint
-npm.cmd run test
-npm.cmd run check:prod-env
-npm.cmd run format:check
+```bash
+tar -czf rehab-scrm-before-update.tar.gz -C data workspace snapshots
 ```
 
-前端：
+拉取新代码并重建：
 
-```powershell
+```bash
+git pull
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+更新后检查：
+
+```bash
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs --tail=100 backend
+```
+
+## 部署完成检查清单
+
+- [ ] 域名已经解析到服务器公网 IP。
+- [ ] `.env` 中 `CORS_ORIGINS` 是真实 HTTPS 域名。
+- [ ] `.env` 中 `ENCRYPTION_KEY` 已替换为 64 位 hex 字符串。
+- [ ] `docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js` 已成功创建第一个管理员。
+- [ ] `docker compose -f docker-compose.prod.yml ps` 中服务都在运行。
+- [ ] 浏览器可以访问 HTTPS 地址。
+- [ ] 管理员可以登录，刷新页面后会话仍有效。
+- [ ] 登录页没有快速登录、演示账号或密码提示。
+- [ ] 可以创建用户、客户和任务。
+- [ ] `data/backups` 目录存在，备份服务没有报错。
+
+## 本地调试
+
+本地调试适合开发人员排查问题，不建议作为正式部署方式。
+
+### 通用步骤
+
+进入项目目录后安装依赖：
+
+```bash
+npm install
 cd frontend
-npm.cmd run test:unit
-npm.cmd run lint
-npm.cmd run build
+npm install
+cd ../backend
+npm install
 ```
 
-后端：
+复制环境变量：
+
+```bash
+cd ..
+cp .env.example .env
+```
+
+初始化管理员：
+
+```bash
+cd backend
+node init-admin.js
+```
+
+启动后端：
+
+```bash
+npm run dev
+```
+
+另开一个终端启动前端：
+
+```bash
+cd frontend
+npm run dev
+```
+
+浏览器打开：
+
+```text
+http://localhost:5173/
+```
+
+### Windows PowerShell 提示
+
+如果 PowerShell 拦截 `npm.ps1`，把命令里的 `npm` 换成 `npm.cmd`：
 
 ```powershell
-cd backend
-npm.cmd test
-npm.cmd run lint
+npm.cmd install
+npm.cmd run dev
 ```
 
-## 安全和权限约定
+不要把当前电脑上的绝对路径写入文档或配置。文档里只需要写“进入项目目录”或使用 `/opt/rehab-scrm`、`~/rehab-scrm` 这样的通用示例。
 
-- 登录响应只设置 HttpOnly Cookie，不返回 token。
-- 前端不保存密码、token 或明文 AI Key。
+## 常用维护命令
+
+在项目根目录运行：
+
+```bash
+npm run check:prod-env
+npm run format:check
+npm run lint
+npm run test
+```
+
+前端构建：
+
+```bash
+cd frontend
+npm run build
+```
+
+端到端测试：
+
+```bash
+cd frontend
+npm run test:e2e -- --timeout=60000 --reporter=line
+```
+
+## 安全约定
+
+- 登录只使用 HttpOnly Cookie，前端不保存 token。
+- 前端不会保存密码或明文 AI Key。
 - AI Key 由后端加密保存；生产环境缺少有效 `ENCRYPTION_KEY` 时不能保存 AI Key。
 - 旧版 `GET /workspace` 和 `POST /workspace/sync` 仅保留给 owner 或具备 `sync.manage` 的迁移场景使用。
 - 普通前端启动使用 `/auth/session`、`/workspace/meta`、`/workspace/ai`、`/workspace/permissions`、`/customers`、`/tasks`、`/activities` 等细粒度接口。
-- 生产 CORS 不默认允许 localhost，必须在 `.env` 的 `CORS_ORIGINS` 写真实域名。
 - 不要提交 `.env`、`backend/data`、`data`、日志、快照或备份文件。
-
-## 上线前验收
-
-上线前建议按 [生产上线验收清单](docs/production-checklist.md) 逐项检查。至少需要完成：
-
-- 在干净 clone 或新目录中完成依赖安装、管理员初始化、本地前后端启动和核心业务流。
-- 使用真实 `.env` 运行 `npm.cmd run check:prod-env`。
-- 在有 Docker 的机器上运行 `docker compose --env-file .env -f docker-compose.prod.yml config`，再完成首次初始化、`up -d --build`、健康检查和备份目录检查。
-- 确认登录页没有演示账号入口，AI Key masked 值不会被当成新密钥保存，用户/客户/任务分页筛选和角色权限表现符合预期。
-
-## npm registry 策略
-
-项目级 `.npmrc` 默认使用 npm 官方源，便于 CI 和海外服务器稳定安装。国内网络较慢时，可以在本机临时切换 registry，但提交前请不要把个人 registry 配置写入仓库。
 
 ## 常见问题
 
-### 生产容器启动后 backend 退出
+### backend 容器启动后退出
 
-常见原因是还没有初始化管理员。先运行：
+最常见原因是生产数据为空但还没有初始化管理员。运行：
 
 ```bash
 docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js
 ```
 
-### 登录后提示未连接后端
+如果提示已经存在用户，请查看后端日志，不要重复初始化。
 
-检查：
+### 浏览器打不开域名
 
-- 后端是否启动。
-- 前端 `VITE_API_BASE` 是否为 `/api`。
-- 反向代理是否把 `/api` 转发到 backend。
-- `CORS_ORIGINS` 是否包含真实访问域名。
+依次检查：
+
+- 域名 DNS 是否指向服务器公网 IP。
+- 服务器安全组或防火墙是否开放 80 和 443。
+- `docker compose -f docker-compose.prod.yml ps` 中 `caddy` 是否运行。
+- `docker compose -f docker-compose.prod.yml logs -f caddy` 是否有证书申请失败。
+
+### 登录失败
+
+先确认你使用的是初始化时创建的真实账号。然后检查：
+
+- `backend` 是否健康。
+- 浏览器访问地址是否与 `.env` 的 `CORS_ORIGINS` 一致。
+- 是否刚修改过密码或删除过账号。
 
 ### 保存 AI Key 失败
 
-生产环境必须配置 64 位 hex `ENCRYPTION_KEY`。修改 `.env` 后重启后端：
+生产环境必须配置有效的 64 位 hex `ENCRYPTION_KEY`。修改 `.env` 后重启后端：
 
 ```bash
 docker compose -f docker-compose.prod.yml restart backend
 ```
 
+### Docker 端口冲突
+
+如果 80 或 443 已被其他服务占用，`caddy` 会启动失败。先查看占用服务，停掉冲突进程，或把 Caddy 放到已有反向代理后面。
+
+### 需要重新初始化
+
+如果已经有用户，初始化脚本会拒绝覆盖。正确做法是：
+
+1. 先备份 `data/`。
+2. 确认要重建的是新环境，不是正在使用的生产环境。
+3. 停服务后清理对应数据目录。
+4. 重新运行初始化脚本。
+
 ### Git 显示大量未修改文件
 
-仓库已通过 `.gitattributes` 固定文本行尾为 LF。旧工作区如果已经出现行尾噪音，先确认没有真实改动，再重新检出或重新克隆会更干净。
+仓库通过 `.gitattributes` 固定文本行尾为 LF。旧工作区如果出现行尾噪声，先运行：
+
+```bash
+git diff --ignore-space-at-eol --name-only
+```
+
+如果没有输出，说明没有真实内容改动。最稳妥的处理方式是重新 clone 一份干净工作区。
+
+## 更多上线检查
+
+上线前建议按 [生产上线验收清单](docs/production-checklist.md) 逐项检查。这个清单覆盖 Docker 配置、生产体验、备份、权限和 CI 验证。

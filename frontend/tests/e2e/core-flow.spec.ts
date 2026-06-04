@@ -20,7 +20,7 @@ const OWNER = {
 function seedWorkspace() {
   return {
     meta: { clinicName: "测试门店", branchName: "测试分店", servicePhone: "", address: "", lastSavedAt: "" },
-    sync: { mode: "remote", apiBase: "", workspaceCode: "rehab-jingan-001", backendConnected: true, lastSyncedAt: "" },
+    sync: { mode: "remote", apiBase: "", workspaceCode: "clinic-e2e-001", backendConnected: true, lastSyncedAt: "" },
     ai: { enabled: false, baseUrl: "", model: "", apiKey: "", temperature: 0.4, lastCheckedAt: "" },
     permissions: {
       owner: [

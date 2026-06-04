@@ -112,16 +112,16 @@ export interface WorkspaceData {
 function buildDefault(): WorkspaceData {
   return {
     meta: {
-      clinicName: "愈康康复门店管理系统",
-      branchName: "静安旗舰门店",
-      servicePhone: "400-820-2026",
-      address: "上海市静安区康复路 18 号",
+      clinicName: "",
+      branchName: "",
+      servicePhone: "",
+      address: "",
       lastSavedAt: "",
     },
     sync: {
       mode: "local",
       apiBase: (import.meta.env.VITE_API_BASE || "/api").trim(),
-      workspaceCode: "rehab-jingan-001",
+      workspaceCode: "",
       backendConnected: false,
       lastSyncedAt: "",
     },

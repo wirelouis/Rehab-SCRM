@@ -1,9 +1,10 @@
 # Caddyfile — 生产用 HTTPS 反向代理
-# 把 :443 替换为你的真实域名（如 scrm.example.com），Caddy 会自动申请 Let's Encrypt 证书。
-# 本地测试可保留 :443，浏览器需要忽略自签证书警告。
+# 正式上线必须把下面站点块里的 :443 替换为你的真实域名，例如 scrm.your-clinic.com。
+# 域名 DNS 指向服务器后，Caddy 会自动申请和续期 Let's Encrypt 证书。
+# 只有本地临时测试才保留 :443；正式环境不要用 :443 作为最终配置。
 
 {
-	# email admin@example.com  # 取消注释并填入真实邮箱以接收证书通知
+	# email admin@your-clinic.com  # 取消注释并填入真实邮箱，用于接收证书续期通知。
 	admin off
 	servers {
 		protocols h1 h2 h3
@@ -22,16 +23,16 @@
 		-Server
 	}
 
-	# /api → backend
+	# 浏览器访问 /api 时转发到后端服务。
 	handle_path /api/* {
 		reverse_proxy backend:3030
 	}
 
-	# 其余 → frontend nginx
+	# 其余页面交给前端 nginx。
 	reverse_proxy frontend:80
 }
 
-# 80 端口仅做跳转
+# 80 端口只负责跳转到 HTTPS。
 :80 {
 	redir https://{host}{uri} permanent
 }

@@ -1,8 +1,8 @@
 module.exports = function seedWorkspace() {
   return {
-    workspaceCode: "rehab-jingan-001",
+    workspaceCode: "",
     meta: {
-      clinicName: "Rehab SCRM",
+      clinicName: "",
       branchName: "",
       servicePhone: "",
       address: "",

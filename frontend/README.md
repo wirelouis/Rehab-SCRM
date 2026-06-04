@@ -1,6 +1,6 @@
-# Rehab-SCRM 前端
+# Rehab-SCRM 前端开发说明
 
-这是 Rehab-SCRM 的 Vue 前端，使用 Vite、Vue 3、TypeScript、Pinia 和 Tailwind。
+这是 Rehab-SCRM 的 Vue 前端，使用 Vite、Vue 3、TypeScript、Pinia 和 Tailwind。正式生产部署请先阅读项目根目录的 `README.md`；本文只说明本地开发、构建和前端数据约定。
 
 ## 安装依赖
 

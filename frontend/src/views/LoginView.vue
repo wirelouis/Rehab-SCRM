@@ -21,7 +21,7 @@ const form = reactive({
   account: "",
   password: "",
   apiBase: workspace.sync.apiBase || "/api",
-  workspaceCode: workspace.sync.workspaceCode || "rehab-jingan-001",
+  workspaceCode: workspace.sync.workspaceCode || "",
 });
 const submitting = ref(false);
 const error = ref("");

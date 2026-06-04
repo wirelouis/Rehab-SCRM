@@ -1,8 +1,8 @@
-# Rehab-SCRM 后端
+# Rehab-SCRM 后端开发说明
 
-这是 Rehab-SCRM 的本地后端服务，负责认证、权限、客户、任务、用户管理、设置保存和 AI 代理。
+后端负责认证、权限、客户、任务、用户管理、设置保存和 AI 代理。正式生产部署请先阅读项目根目录的 `README.md`，那里以 Docker Compose 为主线；本文只说明后端本地开发、初始化脚本和接口维护。
 
-## 启动
+## 本地启动
 
 在后端目录运行：
 
@@ -24,7 +24,7 @@ http://127.0.0.1:3030
 
 ## 初始化管理员
 
-生产环境首次部署前，请运行：
+生产环境首次部署请优先使用根 README 中的 Docker 命令。本地开发或排障时，可以在后端目录运行：
 
 ```powershell
 node init-admin.js
@@ -33,7 +33,11 @@ node init-admin.js
 该脚本会创建第一个 `owner` 管理员账号。默认 seed 不再包含客户、任务、随访、活动、手机号或患者演示数据。
 如果当前只有空的 `workspace.json` 或空 SQLite 库，脚本会直接补齐第一个管理员；如果已经存在用户，脚本会拒绝覆盖。
 
-自动化部署可以设置 `INIT_ADMIN_NON_INTERACTIVE=1`，并提供 `WORKSPACE_CODE`、`INIT_ADMIN_ACCOUNT`、`INIT_ADMIN_PASSWORD`、`INIT_ADMIN_NAME` 等环境变量后运行同一个脚本。
+自动化部署可以设置 `INIT_ADMIN_NON_INTERACTIVE=1`，并提供 `WORKSPACE_CODE`、`CLINIC_NAME`、`INIT_ADMIN_ACCOUNT`、`INIT_ADMIN_PASSWORD`、`INIT_ADMIN_NAME` 等环境变量后运行同一个脚本。查看完整说明：
+
+```powershell
+node init-admin.js --help
+```
 
 ## 核心接口
 

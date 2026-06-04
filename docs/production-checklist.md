@@ -1,102 +1,113 @@
 # Rehab-SCRM 生产上线验收清单
 
-这份清单用于正式上线前最后一轮验收。建议在干净 clone、新目录或 CI runner 中执行，避免被本地旧工作区缓存和行尾噪声干扰。
+这份清单用于正式交付或上线前的最后检查。建议在一台干净服务器、干净 clone 或 CI runner 中执行，避免被旧工作区缓存、测试数据或 Windows 行尾噪声干扰。
 
-## 1. 干净本地启动
+根 README 是完整部署手册；这份文件只做逐项验收。
 
-- 确认 Node 版本：`node -v` 应为 Node 20 或更高版本；CI 和 Docker 固定使用 Node 20。
-- 在新目录安装依赖：
+## 1. 服务器和代码
 
-```powershell
-npm.cmd install
-cd frontend
-npm.cmd install
-cd ..\backend
-npm.cmd install
-```
+- [ ] 服务器是正式环境，不是个人办公电脑。
+- [ ] Docker 和 Docker Compose 已安装，`docker --version`、`docker compose version` 能正常输出版本。
+- [ ] 域名 DNS 已指向服务器公网 IP。
+- [ ] 服务器防火墙或云安全组已开放 80 和 443。
+- [ ] 项目代码位于通用部署目录，例如 `/opt/rehab-scrm` 或运维团队指定目录。
+- [ ] 当前代码来自干净 clone 或已确认 `git diff --ignore-space-at-eol --name-only` 只包含真实改动。
 
-- 准备 `.env`：从 `.env.example` 复制，并替换 `ENCRYPTION_KEY`、`CORS_ORIGINS`。
-- 初始化管理员：
+## 2. 生产环境变量
 
-```powershell
-cd backend
-node init-admin.js
-```
+- [ ] 已从 `.env.example` 复制生成 `.env`。
+- [ ] `NODE_ENV=production`。
+- [ ] `CORS_ORIGINS` 是真实 HTTPS 访问地址，例如 `https://scrm.your-clinic.com`。
+- [ ] `CORS_ORIGINS` 不包含 `localhost`、`127.0.0.1` 或 `your-domain.com`。
+- [ ] `ENCRYPTION_KEY` 已替换为 `openssl rand -hex 32` 生成的 64 位 hex 字符串。
+- [ ] `SESSION_TTL_HOURS` 是大于 0 的数字。
+- [ ] 如服务器安装了 Node.js，可执行 `npm run check:prod-env` 并看到“生产环境检查通过”。
+- [ ] 即使服务器不安装 Node.js，CI 中的 `production-validation` 也应通过同一项检查。
 
-- 非交互初始化可用于自动化验收：
+## 3. 域名和 HTTPS
 
-```powershell
-$env:INIT_ADMIN_NON_INTERACTIVE="1"
-$env:WORKSPACE_CODE="rehab-prod-001"
-$env:INIT_ADMIN_ACCOUNT="owner"
-$env:INIT_ADMIN_PASSWORD="replace-with-strong-password"
-$env:INIT_ADMIN_NAME="门店管理员"
-node init-admin.js
-```
+- [ ] `docker/Caddyfile` 中的站点地址已从 `:443` 改为真实域名。
+- [ ] 如需接收证书通知，Caddy 全局配置中的 `email` 已填写真实邮箱。
+- [ ] `docker compose --env-file .env -f docker-compose.prod.yml config` 能成功输出合成后的配置。
+- [ ] Caddy 日志中没有 DNS、证书申请或端口占用错误。
 
-- 分别启动后端和前端，登录后验证：创建用户、创建客户、创建任务、完成任务。
+## 4. 首次管理员初始化
 
-## 2. Docker 生产验证
-
-- 使用真实 `.env` 做环境检查：
+- [ ] 初始化前确认生产数据目录是空环境或目标新环境，不是误指向旧生产数据。
+- [ ] 首次执行容器内初始化前，已构建后端镜像：
 
 ```bash
-npm run check:prod-env
+docker compose -f docker-compose.prod.yml build backend
 ```
 
-- 在安装 Docker 的机器上验证 compose：
-
-```bash
-docker compose --env-file .env -f docker-compose.prod.yml config
-```
-
-- 首次生产初始化：
+- [ ] 已执行交互式初始化：
 
 ```bash
 docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js
 ```
 
-- 启动并检查健康状态：
+- [ ] 门店编码由部署人员明确输入，例如 `clinic-city-001`，不是历史演示编码。
+- [ ] 门店/机构名称是真实机构名称，不是项目名或样例名称。
+- [ ] 第一个账号固定创建为老板/管理员 `owner`，没有让用户自由输入角色。
+- [ ] 密码至少 8 个字符，并经过二次确认。
+- [ ] 初始化脚本显示确认摘要，只有输入 `yes`、`y` 或 `是` 才写入数据。
+- [ ] 已验证重复执行初始化脚本会拒绝覆盖已有用户。
+
+自动化部署可使用非交互模式，但必须显式提供真实变量：
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm --no-deps \
+  -e INIT_ADMIN_NON_INTERACTIVE=1 \
+  -e WORKSPACE_CODE=clinic-city-001 \
+  -e CLINIC_NAME='某某康复中心' \
+  -e INIT_ADMIN_ACCOUNT=owner \
+  -e INIT_ADMIN_PASSWORD='replace-with-a-strong-password' \
+  -e INIT_ADMIN_NAME='门店负责人' \
+  backend node init-admin.js
+```
+
+## 5. Docker 启动和健康检查
+
+- [ ] 已执行：
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.prod.yml ps
-docker compose -f docker-compose.prod.yml logs -f backend
 ```
 
-- 确认目录存在并可写：`data/workspace`、`data/logs`、`data/snapshots`、`data/backups`。
-- 确认 `backup` 服务能在 `data/backups` 中写入压缩包；手动备份命令见根 README。
+- [ ] `docker compose -f docker-compose.prod.yml ps` 中 `backend`、`frontend`、`caddy`、`backup` 均为运行状态。
+- [ ] `backend` 健康检查通过，日志中没有生产环境空数据、数据库初始化或加密配置错误。
+- [ ] 浏览器可以通过 HTTPS 域名访问系统。
+- [ ] 刷新页面后登录状态仍然有效，说明 HttpOnly Cookie 会话恢复正常。
 
-## 3. 前端生产体验
+## 6. 数据目录和备份
 
-- 登录页不显示快速登录、演示账号、账号密码提示。
-- 登录后刷新页面仍能通过 HttpOnly Cookie 恢复会话。
-- 用户管理支持搜索、角色筛选、分页；创建用户后列表可见。
-- 客户管理支持服务端搜索、筛选、分页；新增客户后列表可见。
-- 任务中心支持服务端筛选、分页；完成任务失败时不能静默落到本地模式。
-- 设置页保存 AI 配置时，未改动的 masked key 不能作为明文 key 保存；输入新明文 key 后，测试连接使用新配置。
-- owner 可以访问用户和设置；operations、therapist 只能看到自己权限范围内的入口和数据。
+- [ ] `data/workspace` 存在并包含 `workspace.db` 与 `workspace.json` 镜像。
+- [ ] `data/logs` 存在并可写。
+- [ ] `data/snapshots` 存在并可写。
+- [ ] `data/backups` 存在并可写。
+- [ ] `backup` 服务日志没有权限错误。
+- [ ] 已执行一次手动备份演练：
 
-## 4. CRLF 噪声处理
-
-- 仓库通过 `.gitattributes` 固定文本文件使用 LF，Windows 脚本保留 CRLF。
-- 如果旧工作区出现大量“内容未改但 Git 显示 modified”的文件，先运行：
-
-```powershell
-git diff --ignore-space-at-eol --name-only
+```bash
+tar -czf rehab-scrm-manual-backup.tar.gz -C data workspace snapshots
 ```
 
-- 如果该命令为空，说明剩余多半是行尾噪声。最安全做法是新 clone 后继续工作。
-- 若必须在原工作区修复，先提交或备份真实改动，再执行：
+- [ ] 恢复流程已在测试环境演练过，不直接拿生产数据做第一次恢复实验。
 
-```powershell
-git add --renormalize .
-git diff --cached --check
-```
+## 7. 前端生产体验
 
-- 确认暂存区只包含预期的行尾归一化后，再单独提交。不要把业务修复和大规模 renormalize 混在同一个提交里。
+- [ ] 登录页没有快速登录入口。
+- [ ] 登录页没有展示任何账号、密码或演示说明。
+- [ ] 首次登录使用初始化时创建的真实管理员账号。
+- [ ] 用户管理可以创建运营和治疗师账号，创建后列表可见。
+- [ ] 用户列表支持搜索、角色筛选和分页。
+- [ ] 客户列表使用后端分页、搜索和筛选；新增客户后刷新仍可见。
+- [ ] 任务列表使用后端分页和筛选；创建、完成任务后刷新仍可见。
+- [ ] 设置页 AI Key 未改动时保持 masked 状态，不会把 `******abcd` 当作明文保存。
+- [ ] 输入新的明文 AI Key 后，测试连接使用最新配置。
+- [ ] owner 可以看到用户管理和系统设置；运营、治疗师只看到自己权限范围内的入口。
 
-## 5. CI 与发布前命令
+## 8. CI 和发布门禁
 
 上线前至少跑完：
 
@@ -108,10 +119,38 @@ npm.cmd run check:prod-env
 
 cd frontend
 npm.cmd run build
-npm.cmd run test:e2e
-
-cd ..\backend
-npm.cmd test
+npm.cmd run test:e2e -- --timeout=60000 --reporter=line
 ```
 
-GitHub Actions 会额外执行生产环境变量检查和 `docker compose config`。如果 CI 失败，先修 CI，不要绕过发布。
+GitHub Actions 应通过：
+
+- [ ] Frontend lint / unit test / build。
+- [ ] Backend lint / test。
+- [ ] Prettier check。
+- [ ] Playwright e2e。
+- [ ] Production env and Docker config。
+
+如果 CI 失败，先修 CI，不要绕过上线门禁。
+
+## 9. 本地调试验收
+
+本地调试仅用于开发人员排查问题，不作为正式部署方式。
+
+- [ ] Node.js 为 20 或更高版本。
+- [ ] 根目录、`backend`、`frontend` 依赖已安装。
+- [ ] 后端已通过 `node init-admin.js` 创建本地管理员。
+- [ ] 后端 `npm.cmd run dev` 可启动到 `http://127.0.0.1:3030`。
+- [ ] 前端 `npm.cmd run dev` 可启动到 `http://localhost:5173/`。
+- [ ] 本地登录页同样没有演示账号或快速登录入口。
+
+## 10. CRLF 噪声处理
+
+- [ ] 提交前执行：
+
+```powershell
+git diff --ignore-space-at-eol --name-only
+```
+
+- [ ] 暂存区只包含真实内容变化。
+- [ ] 不把业务修复和大规模行尾归一化混在同一个提交里。
+- [ ] 如果旧工作区显示大量未改文件，优先新 clone 一份干净工作区验证。

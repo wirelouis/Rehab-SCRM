@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 /**
- * 生产环境初始化第一个 owner 账号。
+ * 初始化第一个 owner 管理员账号。
  *
- * 用法：
+ * 交互模式：
  *   node init-admin.js
  *
+ * 非交互模式：
+ *   INIT_ADMIN_NON_INTERACTIVE=1 WORKSPACE_CODE=clinic-shanghai-001 \
+ *   CLINIC_NAME=某某康复中心 INIT_ADMIN_ACCOUNT=owner \
+ *   INIT_ADMIN_PASSWORD=请替换为强密码 node init-admin.js
+ *
  * 如果当前 workspace 中已经存在用户，脚本会拒绝覆盖。
- * 如果只有空 workspace.json 或空 SQLite 库，脚本会写入第一个管理员账号。
  */
 
 const fs = require("fs");
@@ -17,6 +21,55 @@ const bcrypt = require("bcryptjs");
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "workspace.json");
 const NON_INTERACTIVE = process.env.INIT_ADMIN_NON_INTERACTIVE === "1";
+const HELP_FLAGS = new Set(["-h", "--help", "help"]);
+const LEGACY_PLACEHOLDERS = new Set([
+  "rehab-jingan-001",
+  "re-jingan-001",
+  "Rehab SCRM",
+  "Rehab-SCRM",
+  "愈康康复门店管理系统",
+  "静安旗舰门店",
+  "400-820-2026",
+  "上海市静安区康复路 18 号",
+]);
+
+function printHelp() {
+  console.log(`Rehab-SCRM 初始化向导
+
+用途：
+  创建系统里的第一个“老板/管理员（owner）”账号。生产环境首次部署必须先完成这一步。
+
+交互模式：
+  node init-admin.js
+
+非交互模式，适合自动化部署：
+  INIT_ADMIN_NON_INTERACTIVE=1 \\
+  WORKSPACE_CODE=clinic-shanghai-001 \\
+  CLINIC_NAME=某某康复中心 \\
+  INIT_ADMIN_ACCOUNT=owner \\
+  INIT_ADMIN_PASSWORD=请替换为强密码 \\
+  INIT_ADMIN_NAME=门店负责人 \\
+  node init-admin.js
+
+必填环境变量：
+  WORKSPACE_CODE        门店编码，用于区分不同门店或工作区
+  CLINIC_NAME           门店/机构正式名称
+  INIT_ADMIN_ACCOUNT    管理员登录账号，至少 3 个字符
+  INIT_ADMIN_PASSWORD   管理员登录密码，至少 8 个字符
+
+可选环境变量：
+  BRANCH_NAME           分店名称
+  INIT_ADMIN_NAME       管理员姓名，未填写时使用登录账号
+
+角色说明：
+  第一个账号固定为 owner，拥有系统设置、用户管理和权限配置能力。
+  后续创建用户请在系统“用户管理”页面选择角色：老板/管理员、运营、治疗师。`);
+}
+
+if (process.argv.slice(2).some((arg) => HELP_FLAGS.has(arg))) {
+  printHelp();
+  process.exit(0);
+}
 
 function ensureDir(dir) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -59,7 +112,7 @@ function loadDatabaseWorkspace() {
 function failIfUsersExist(workspace, source) {
   if ((workspace?.users || []).length === 0) return;
   console.error(`${source} 中已经存在用户，初始化终止。`);
-  console.error("如需重建，请先备份并清理现有数据文件。");
+  console.error("如需重建，请先备份数据，再清理现有数据目录或恢复到新的空目录。");
   process.exit(1);
 }
 
@@ -89,6 +142,18 @@ function writeWorkspace(workspace) {
   }
 }
 
+function usableExisting(value) {
+  if (!value || typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed || isLegacyPlaceholder(trimmed)) return "";
+  return trimmed;
+}
+
+function isLegacyPlaceholder(value) {
+  if (!value || typeof value !== "string") return false;
+  return LEGACY_PLACEHOLDERS.has(value.trim());
+}
+
 const rl = readline.createInterface({
   input: process.stdin,
   output: process.stdout,
@@ -100,18 +165,37 @@ function question(prompt) {
   });
 }
 
-function questionWithDefault(label, value) {
-  const suffix = value ? ` [${value}]` : "";
-  return question(`${label}${suffix}: `);
+async function askRequired(label, { description, current, validate } = {}) {
+  if (description) console.log(description);
+  if (current) console.log(`当前检测到：${current}。直接回车可沿用，输入新内容可覆盖。`);
+  while (true) {
+    const answer = (await question(`${label}: `)).trim();
+    const value = answer || current || "";
+    const error = validate ? validate(value) : value ? null : `${label}不能为空`;
+    if (!error) return value;
+    console.log(`输入不符合要求：${error}`);
+  }
+}
+
+async function askOptional(label, { description, current } = {}) {
+  if (description) console.log(description);
+  if (current) console.log(`当前检测到：${current}。直接回车可沿用，输入新内容可覆盖。`);
+  const answer = (await question(`${label}（可选）: `)).trim();
+  return answer || current || "";
+}
+
+function passwordError(value) {
+  if (!value || value.length < 8) return "密码至少 8 个字符";
+  return null;
 }
 
 function questionSecret(prompt) {
+  if (!process.stdin.isTTY) return question(prompt);
   return new Promise((resolve) => {
     const stdin = process.stdin;
     const wasRaw = stdin.isRaw;
 
     process.stdout.write(prompt);
-
     if (stdin.setRawMode) stdin.setRawMode(true);
 
     let password = "";
@@ -150,18 +234,51 @@ function questionSecret(prompt) {
   });
 }
 
+async function askPassword() {
+  while (true) {
+    const password = await questionSecret("管理员密码（至少 8 个字符）: ");
+    const error = passwordError(password);
+    if (error) {
+      console.log(`输入不符合要求：${error}`);
+      continue;
+    }
+    const passwordConfirm = await questionSecret("再次输入管理员密码: ");
+    if (password !== passwordConfirm) {
+      console.log("两次密码输入不一致，请重新输入。");
+      continue;
+    }
+    return password;
+  }
+}
+
 function validateAdminInput(input) {
   const errors = [];
-  if (!input.workspaceCode || input.workspaceCode.trim().length === 0) {
-    errors.push("WORKSPACE_CODE 不能为空");
-  }
+  const workspaceError = workspaceCodeError(input.workspaceCode);
+  if (workspaceError)
+    errors.push(`WORKSPACE_CODE ${workspaceError}。建议格式：clinic-city-001，例如 clinic-shanghai-001。`);
+  const clinicNameError = requiredTextError(input.clinicName, "请填写门店或机构的正式名称");
+  if (clinicNameError) errors.push(`CLINIC_NAME ${clinicNameError}。`);
   if (!input.account || input.account.trim().length < 3) {
-    errors.push("INIT_ADMIN_ACCOUNT 不能为空，且至少 3 个字符");
+    errors.push("INIT_ADMIN_ACCOUNT 不能为空，且至少 3 个字符。");
   }
-  if (!input.password || input.password.length < 6) {
-    errors.push("INIT_ADMIN_PASSWORD 不能为空，且至少 6 个字符");
-  }
+  const pwError = passwordError(input.password);
+  if (pwError) errors.push(`INIT_ADMIN_PASSWORD ${pwError}。`);
   return errors;
+}
+
+function workspaceCodeError(value) {
+  const trimmed = (value || "").trim();
+  if (!trimmed) return "不能为空";
+  if (isLegacyPlaceholder(trimmed)) return "不能使用历史示例门店编码，请填写你的真实门店编码";
+  if (!/^[a-z0-9][a-z0-9-]{2,62}$/.test(trimmed)) return "请使用 3-63 位小写字母、数字或短横线";
+  return null;
+}
+
+function requiredTextError(value, message) {
+  const trimmed = (value || "").trim();
+  if (!trimmed) return message;
+  if (isLegacyPlaceholder(trimmed)) return "不能使用历史示例值，请填写你的真实信息";
+  return null;
 }
 
 function buildWorkspace(existing, input) {
@@ -170,8 +287,8 @@ function buildWorkspace(existing, input) {
     workspaceCode: input.workspaceCode.trim(),
     meta: {
       ...(existing.meta || {}),
-      clinicName: input.clinicName?.trim() || existing.meta?.clinicName || "康复门店",
-      branchName: input.branchName?.trim() || existing.meta?.branchName || "",
+      clinicName: input.clinicName.trim(),
+      branchName: input.branchName?.trim() || "",
       servicePhone: existing.meta?.servicePhone || "",
       address: existing.meta?.address || "",
       lastSavedAt: existing.meta?.lastSavedAt || "",
@@ -182,7 +299,7 @@ function buildWorkspace(existing, input) {
         account: input.account.trim(),
         password: bcrypt.hashSync(input.password, 10),
         name: input.name?.trim() || input.account.trim(),
-        title: input.title?.trim() || "管理员",
+        title: "老板/管理员",
         role: "owner",
       },
     ],
@@ -194,39 +311,91 @@ function buildWorkspace(existing, input) {
 
 function printSuccess(workspace, account) {
   console.log("\n初始化完成。");
-  console.log(`workspace.json：${DATA_FILE}`);
+  console.log(`门店/机构：${workspace.meta.clinicName}`);
   console.log(`门店编码：${workspace.workspaceCode}`);
   console.log(`管理员账号：${account.trim()}`);
-  console.log("\n现在可以启动后端服务：");
-  console.log("npm.cmd run dev");
+  console.log(`数据文件：${DATA_FILE}`);
+  console.log("\n下一步：");
+  console.log("- Docker 部署：docker compose -f docker-compose.prod.yml up -d --build");
+  console.log("- 本地调试：在 backend 目录运行 npm.cmd run dev");
 }
 
-function nonInteractiveInput(existing) {
+function nonInteractiveInput() {
   const input = {
-    workspaceCode: process.env.WORKSPACE_CODE || existing.workspaceCode || "",
-    clinicName: process.env.CLINIC_NAME || existing.meta?.clinicName || "",
-    branchName: process.env.BRANCH_NAME || existing.meta?.branchName || "",
+    workspaceCode: process.env.WORKSPACE_CODE || "",
+    clinicName: process.env.CLINIC_NAME || "",
+    branchName: process.env.BRANCH_NAME || "",
     account: process.env.INIT_ADMIN_ACCOUNT || "",
     password: process.env.INIT_ADMIN_PASSWORD || "",
     name: process.env.INIT_ADMIN_NAME || "",
-    title: process.env.INIT_ADMIN_TITLE || "",
   };
   const errors = validateAdminInput(input);
   if (errors.length > 0) {
     console.error("非交互初始化参数不完整：");
     errors.forEach((err) => console.error(`- ${err}`));
+    console.error("\n查看帮助：node init-admin.js --help");
     process.exit(1);
   }
   return input;
 }
 
+function printIntro() {
+  console.log("Rehab-SCRM 初始化向导\n");
+  console.log("这个向导会创建系统里的第一个账号：老板/管理员（owner）。");
+  console.log("该账号拥有用户管理、权限配置、系统设置等最高权限。请由门店负责人或受托管理员保管。");
+  console.log("系统不会内置演示账号、演示客户或患者信息。\n");
+}
+
+function printSummary(input) {
+  console.log("\n请确认初始化信息：");
+  console.log(`- 门店/机构名称：${input.clinicName}`);
+  console.log(`- 分店名称：${input.branchName || "未填写"}`);
+  console.log(`- 门店编码：${input.workspaceCode}`);
+  console.log(`- 第一个账号：${input.account}`);
+  console.log(`- 账号角色：老板/管理员（owner）`);
+  console.log(`- 管理员姓名：${input.name || input.account}`);
+}
+
+async function confirmSummary(input) {
+  printSummary(input);
+  const answer = (await question("\n确认创建以上信息？输入 yes 继续，其他内容取消: ")).trim().toLowerCase();
+  return answer === "yes" || answer === "y" || answer === "是";
+}
+
+async function interactiveInput(existing) {
+  const workspaceCode = await askRequired("门店编码", {
+    description: "门店编码用于区分不同门店或工作区。建议使用小写字母、数字和短横线，例如 clinic-shanghai-001。",
+    current: usableExisting(existing.workspaceCode),
+    validate: workspaceCodeError,
+  });
+  const clinicName = await askRequired("门店/机构正式名称", {
+    description: "请填写营业执照、门头或对外使用的正式名称。这里不会自动使用示例门店名。",
+    current: usableExisting(existing.meta?.clinicName),
+    validate: (value) => requiredTextError(value, "门店/机构正式名称不能为空"),
+  });
+  const branchName = await askOptional("分店名称", {
+    description: "如果只有一家门店，可以留空；如果有多家门店，可填写如“旗舰店”“城西店”。",
+    current: usableExisting(existing.meta?.branchName),
+  });
+
+  console.log("\n现在创建第一个登录账号。");
+  console.log("这个账号固定为老板/管理员（owner），后续用户和角色请登录系统后在“用户管理”里创建。");
+  console.log("角色说明：1. 老板/管理员：最高权限；2. 运营：客户跟进和任务执行；3. 治疗师：治疗计划、复诊和反馈。\n");
+
+  const account = await askRequired("管理员登录账号", {
+    validate: (value) => (value.trim().length >= 3 ? null : "账号至少 3 个字符"),
+  });
+  const password = await askPassword();
+  const name = await askOptional("管理员姓名");
+
+  return { workspaceCode, clinicName, branchName, account, password, name };
+}
+
 async function main() {
   const existing = baseWorkspace();
 
-  console.log("Rehab-SCRM 管理员初始化\n");
-
   if (NON_INTERACTIVE) {
-    const input = nonInteractiveInput(existing);
+    const input = nonInteractiveInput();
     const workspace = buildWorkspace(existing, input);
     writeWorkspace(workspace);
     printSuccess(workspace, input.account);
@@ -234,53 +403,19 @@ async function main() {
     return;
   }
 
-  const workspaceCodeInput = await questionWithDefault("门店编码", existing.workspaceCode || "");
-  const workspaceCode = workspaceCodeInput.trim() || existing.workspaceCode || "";
-  if (!workspaceCode) {
-    console.error("门店编码不能为空");
-    process.exit(1);
-  }
-
-  const clinicNameInput = await questionWithDefault("门店名称", existing.meta?.clinicName || "");
-  const branchNameInput = await questionWithDefault("分店名称", existing.meta?.branchName || "");
-
-  console.log("\n创建第一个管理员账号（role: owner）\n");
-
-  const account = await question("管理员账号: ");
-  if (!account.trim() || account.trim().length < 3) {
-    console.error("账号不能为空，且至少 3 个字符");
-    process.exit(1);
-  }
-
-  const password = await questionSecret("管理员密码: ");
-  if (!password || password.length < 6) {
-    console.error("密码不能为空，且至少 6 个字符");
-    process.exit(1);
-  }
-
-  const passwordConfirm = await questionSecret("确认密码: ");
-  if (password !== passwordConfirm) {
-    console.error("两次密码输入不一致");
-    process.exit(1);
-  }
-
-  const name = await question("管理员姓名: ");
-  const title = await question("职位: ");
-
+  printIntro();
+  const input = await interactiveInput(existing);
+  const confirmed = await confirmSummary(input);
   rl.close();
 
-  const workspace = buildWorkspace(existing, {
-    workspaceCode,
-    clinicName: clinicNameInput,
-    branchName: branchNameInput,
-    account,
-    password,
-    name,
-    title,
-  });
+  if (!confirmed) {
+    console.log("已取消初始化，未写入任何数据。");
+    return;
+  }
 
+  const workspace = buildWorkspace(existing, input);
   writeWorkspace(workspace);
-  printSuccess(workspace, account);
+  printSuccess(workspace, input.account);
 }
 
 main().catch((err) => {

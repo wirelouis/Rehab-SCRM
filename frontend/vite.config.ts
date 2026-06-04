@@ -15,7 +15,7 @@ export default defineConfig({
       devOptions: { enabled: false },
       includeAssets: ["brand-logo.png"],
       manifest: {
-        name: "愈康康复门店管理系统",
+        name: "Rehab-SCRM",
         short_name: "Rehab-SCRM",
         description: "面向康复治疗诊所的多角色 SCRM 协同台",
         theme_color: "#0f172a",

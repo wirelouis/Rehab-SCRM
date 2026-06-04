@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "愈康康复门店管理系统",
+    "name": "Rehab-SCRM",
     "tagline": "康复门店多角色 SCRM 协同台"
   },
   "nav": {
@@ -31,7 +31,7 @@
     "operations": "操作"
   },
   "auth": {
-    "loginTitle": "登录到愈康康复",
+    "loginTitle": "登录到 Rehab-SCRM",
     "loginSubtitle": "输入账号和密码进入工作台",
     "account": "账号",
     "password": "密码",
