@@ -274,6 +274,15 @@ function load() {
   if (SQLITE_PRIMARY_READ) {
     try {
       cache = loadFromDatabase();
+      // 如果数据库为空且非生产环境，生成并同步 seed 数据
+      if ((!cache.users || cache.users.length === 0) && process.env.NODE_ENV !== "production") {
+        log("info", "SQLite database is empty, seeding initial data (development mode)");
+        cache = require("../seed")();
+        // 同步到数据库
+        syncToDatabase(cache);
+        // 也写入 JSON 作为备份
+        writeSync(cache);
+      }
       return cache;
     } catch (err) {
       log("error", `Failed to load from SQLite, falling back to JSON: ${err.message}`);

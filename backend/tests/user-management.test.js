@@ -10,22 +10,36 @@ let serverProc;
 
 // 启动测试服务器
 test.before(async () => {
-  // 清理旧的 workspace.json，确保使用最新的 seed 数据
+  // 清理旧的数据文件，确保使用最新的 seed 数据
   const dataDir = path.join(__dirname, "..", "data");
   const workspaceFile = path.join(dataDir, "workspace.json");
-  if (fs.existsSync(workspaceFile)) {
-    fs.unlinkSync(workspaceFile);
-  }
+  const dbFile = path.join(dataDir, "workspace.db");
+  const dbShmFile = path.join(dataDir, "workspace.db-shm");
+  const dbWalFile = path.join(dataDir, "workspace.db-wal");
+
+  // 使用 try-catch 防止文件被锁定时报错
+  try {
+    if (fs.existsSync(workspaceFile)) fs.unlinkSync(workspaceFile);
+  } catch {}
+  try {
+    if (fs.existsSync(dbFile)) fs.unlinkSync(dbFile);
+  } catch {}
+  try {
+    if (fs.existsSync(dbShmFile)) fs.unlinkSync(dbShmFile);
+  } catch {}
+  try {
+    if (fs.existsSync(dbWalFile)) fs.unlinkSync(dbWalFile);
+  } catch {}
 
   const env = {
     ...process.env,
     PORT: "13031",
     NODE_ENV: "test",
-    SQLITE_DUAL_WRITE: "false",
-    SQLITE_PRIMARY_READ: "false",
+    SQLITE_DUAL_WRITE: "true",
+    SQLITE_PRIMARY_READ: "true",
   };
   serverProc = spawn("node", [path.join(__dirname, "..", "server.js")], { env });
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await new Promise((resolve) => setTimeout(resolve, 2000));
 });
 
 test.after(() => {

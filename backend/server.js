@@ -30,22 +30,18 @@ const HOST = process.env.HOST || "127.0.0.1";
 const router = createRouter();
 
 function summary() {
-  const db = require("./lib/db");
-  const metaRow = db.get().prepare("SELECT value FROM workspace_meta WHERE key = 'workspaceCode'").get();
+  const { getDb } = require("./lib/db");
+  const db = getDb();
+
+  const metaRow = db.prepare("SELECT value FROM workspace_meta WHERE key = 'workspaceCode'").get();
   const workspaceCode = metaRow ? metaRow.value : "";
 
-  const customerCount = db
-    .get()
-    .prepare("SELECT COUNT(*) as count FROM customers WHERE deleted_at IS NULL")
-    .get().count;
-  const taskCount = db.get().prepare("SELECT COUNT(*) as count FROM tasks WHERE deleted_at IS NULL").get().count;
-  const activityCount = db
-    .get()
-    .prepare("SELECT COUNT(*) as count FROM activities WHERE deleted_at IS NULL")
-    .get().count;
-  const userCount = db.get().prepare("SELECT COUNT(*) as count FROM users WHERE deleted_at IS NULL").get().count;
+  const customerCount = db.prepare("SELECT COUNT(*) as count FROM customers WHERE deleted_at IS NULL").get().count;
+  const taskCount = db.prepare("SELECT COUNT(*) as count FROM tasks WHERE deleted_at IS NULL").get().count;
+  const activityCount = db.prepare("SELECT COUNT(*) as count FROM activities WHERE deleted_at IS NULL").get().count;
+  const userCount = db.prepare("SELECT COUNT(*) as count FROM users WHERE deleted_at IS NULL").get().count;
 
-  const lastSavedRow = db.get().prepare("SELECT value FROM workspace_meta WHERE key = 'lastSavedAt'").get();
+  const lastSavedRow = db.prepare("SELECT value FROM workspace_meta WHERE key = 'lastSavedAt'").get();
   const lastSavedAt = lastSavedRow ? lastSavedRow.value : "";
 
   return {
@@ -70,15 +66,17 @@ function requireAuth(ctx) {
 
 // 获取 workspace permissions 配置
 function getPermissions() {
-  const db = require("./lib/db");
-  const row = db.get().prepare("SELECT value FROM workspace_meta WHERE key = 'permissions'").get();
+  const { getDb } = require("./lib/db");
+  const db = getDb();
+  const row = db.prepare("SELECT value FROM workspace_meta WHERE key = 'permissions'").get();
   return row && row.value ? JSON.parse(row.value) : {};
 }
 
 // 获取 workspaceCode
 function getWorkspaceCode() {
-  const db = require("./lib/db");
-  const row = db.get().prepare("SELECT value FROM workspace_meta WHERE key = 'workspaceCode'").get();
+  const { getDb } = require("./lib/db");
+  const db = getDb();
+  const row = db.prepare("SELECT value FROM workspace_meta WHERE key = 'workspaceCode'").get();
   return row ? row.value : "";
 }
 
@@ -639,8 +637,9 @@ router.add("GET", "/activities", (ctx) => {
   const currentUser = userRepo.findById(session.userId);
   if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
 
-  const db = require("./lib/db");
-  let list = db.get().prepare("SELECT * FROM activities WHERE deleted_at IS NULL ORDER BY date DESC").all();
+  const { getDb } = require("./lib/db");
+  const db = getDb();
+  let list = db.prepare("SELECT * FROM activities WHERE deleted_at IS NULL ORDER BY date DESC").all();
 
   // 数据级权限：therapist 只能看自己负责客户的活动
   if (currentUser.role === "therapist") {
@@ -854,8 +853,9 @@ router.add("PATCH", "/workspace/ai", async (ctx) => {
 
 // ─── AI proxy (key stays server-side) ───
 function getAiConfig() {
-  const db = require("./lib/db");
-  const stmt = db.get().prepare("SELECT key, value FROM workspace_meta WHERE key LIKE 'ai_%'");
+  const { getDb } = require("./lib/db");
+  const db = getDb();
+  const stmt = db.prepare("SELECT key, value FROM workspace_meta WHERE key LIKE 'ai_%'");
   const rows = stmt.all();
   const config = {};
   for (const row of rows) {

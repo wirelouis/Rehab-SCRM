@@ -66,11 +66,26 @@ async function waitForReady() {
 }
 
 test.before(async () => {
-  // 清理旧的 workspace.json，确保使用最新的 seed 数据
-  const workspaceFile = path.join(__dirname, "..", "data", "workspace.json");
-  if (fs.existsSync(workspaceFile)) {
-    fs.unlinkSync(workspaceFile);
-  }
+  // 清理旧的数据文件，确保使用最新的 seed 数据
+  const dataDirPath = path.join(__dirname, "..", "data");
+  const workspaceFile = path.join(dataDirPath, "workspace.json");
+  const dbFile = path.join(dataDirPath, "workspace.db");
+  const dbShmFile = path.join(dataDirPath, "workspace.db-shm");
+  const dbWalFile = path.join(dataDirPath, "workspace.db-wal");
+
+  // 使用 try-catch 防止文件被锁定时报错
+  try {
+    if (fs.existsSync(workspaceFile)) fs.unlinkSync(workspaceFile);
+  } catch {}
+  try {
+    if (fs.existsSync(dbFile)) fs.unlinkSync(dbFile);
+  } catch {}
+  try {
+    if (fs.existsSync(dbShmFile)) fs.unlinkSync(dbShmFile);
+  } catch {}
+  try {
+    if (fs.existsSync(dbWalFile)) fs.unlinkSync(dbWalFile);
+  } catch {}
 
   // 给后端一份隔离的 data dir，避免污染主仓库 workspace.json
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "rehab-perm-test-"));
@@ -79,7 +94,15 @@ test.before(async () => {
   // 这里我们用单独的 PORT，并在测试结束后 kill。
   port = 4040 + Math.floor(Math.random() * 200);
   server = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
-    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", LOG_LEVEL: "error", LOG_TO_FILE: "0" },
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      LOG_LEVEL: "error",
+      LOG_TO_FILE: "0",
+      SQLITE_DUAL_WRITE: "true",
+      SQLITE_PRIMARY_READ: "true",
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   await waitForReady();

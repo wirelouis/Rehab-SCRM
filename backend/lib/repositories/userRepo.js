@@ -76,7 +76,7 @@ function update(id, data) {
 
 function softDelete(id) {
   const db = getDb();
-  db.prepare('UPDATE users SET deleted_at = datetime("now") WHERE id = ?').run(id);
+  db.prepare("UPDATE users SET deleted_at = datetime('now') WHERE id = ?").run(id);
 }
 
 function restore(id) {
