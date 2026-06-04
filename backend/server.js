@@ -3,6 +3,9 @@ const bcrypt = require("bcryptjs");
 const { log } = require("./lib/logger");
 const { createRouter, sendJson, readJson, bearerToken, cookieToken } = require("./lib/router");
 const store = require("./lib/store");
+const customerRepo = require("./lib/repositories/customerRepo");
+const taskRepo = require("./lib/repositories/taskRepo");
+const userRepo = require("./lib/repositories/userRepo");
 const auth = require("./lib/auth");
 const {
   validateLogin,
@@ -448,17 +451,12 @@ router.add("POST", "/customers", async (ctx) => {
   const err = validateCustomerCreate(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
 
-  const ws = store.get();
-  const newCustomer = {
+  const newCustomer = customerRepo.create({
     id: "cust-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
     ...body,
     tags: body.tags || [],
     followups: body.followups || [],
-  };
-
-  ws.customers = ws.customers || [];
-  ws.customers.push(newCustomer);
-  store.set(ws);
+  });
 
   audit.record({
     userId: session.userId,
@@ -475,11 +473,11 @@ router.add("GET", "/customers/:id", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
 
-  const ws = store.get();
-  const customer = (ws.customers || []).find((c) => c.id === ctx.params.id);
+  const customer = customerRepo.findById(ctx.params.id);
   if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
 
   // 数据级权限：therapist 只能看自己负责的客户
+  const ws = store.get();
   const currentUser = (ws.users || []).find((u) => u.id === session.userId);
   if (currentUser && currentUser.role === "therapist" && customer.therapistId !== session.userId) {
     return sendJson(ctx.res, 403, { error: "forbidden", message: "无权访问此客户" }, ctx.req);
