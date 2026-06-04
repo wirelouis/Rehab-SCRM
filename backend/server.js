@@ -390,7 +390,16 @@ router.add("GET", "/customers", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
   const ws = store.get();
+  const currentUser = (ws.users || []).find((u) => u.id === session.userId);
+  if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+
   let list = ws.customers || [];
+
+  // 数据级权限：therapist 只能看自己负责的客户
+  if (currentUser.role === "therapist") {
+    list = list.filter((c) => c.therapistId === session.userId);
+  }
+
   const q = ctx.url.searchParams;
   const search = (q.get("search") || "").toLowerCase();
   const stage = q.get("stage");
@@ -405,7 +414,16 @@ router.add("GET", "/tasks", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
   const ws = store.get();
+  const currentUser = (ws.users || []).find((u) => u.id === session.userId);
+  if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+
   let list = ws.tasks || [];
+
+  // 数据级权限：therapist 只能看分配给自己的任务
+  if (currentUser.role === "therapist") {
+    list = list.filter((t) => t.assignedUserId === session.userId);
+  }
+
   const q = ctx.url.searchParams;
   const filter = q.get("filter");
   const todayStr = today();
@@ -420,10 +438,23 @@ router.add("GET", "/activities", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
   const ws = store.get();
+  const currentUser = (ws.users || []).find((u) => u.id === session.userId);
+  if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+
+  let list = ws.activities || [];
+
+  // 数据级权限：therapist 只能看自己负责客户的活动
+  if (currentUser.role === "therapist") {
+    const myCustomerIds = new Set(
+      (ws.customers || []).filter((c) => c.therapistId === session.userId).map((c) => c.id)
+    );
+    list = list.filter((a) => !a.customerId || myCustomerIds.has(a.customerId));
+  }
+
   sendJson(
     ctx.res,
     200,
-    paginate(ws.activities || [], ctx.url.searchParams.get("page"), ctx.url.searchParams.get("pageSize")),
+    paginate(list, ctx.url.searchParams.get("page"), ctx.url.searchParams.get("pageSize")),
     ctx.req
   );
 });
@@ -439,6 +470,13 @@ router.add("PATCH", "/customers/:id", async (ctx) => {
   const ws = store.get();
   const customer = (ws.customers || []).find((c) => c.id === ctx.params.id);
   if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
+
+  // 数据级权限：therapist 只能修改自己负责的客户
+  const currentUser = (ws.users || []).find((u) => u.id === session.userId);
+  if (currentUser && currentUser.role === "therapist" && customer.therapistId !== session.userId) {
+    return sendJson(ctx.res, 403, { error: "forbidden", message: "无权修改此客户" }, ctx.req);
+  }
+
   Object.assign(customer, body, { id: customer.id });
   store.set(ws);
   audit.record({
@@ -461,6 +499,13 @@ router.add("PATCH", "/tasks/:id", async (ctx) => {
   const ws = store.get();
   const task = (ws.tasks || []).find((t) => t.id === ctx.params.id);
   if (!task) return sendJson(ctx.res, 404, { error: "not_found", message: "任务不存在" }, ctx.req);
+
+  // 数据级权限：therapist 只能修改分配给自己的任务
+  const currentUser = (ws.users || []).find((u) => u.id === session.userId);
+  if (currentUser && currentUser.role === "therapist" && task.assignedUserId !== session.userId) {
+    return sendJson(ctx.res, 403, { error: "forbidden", message: "无权修改此任务" }, ctx.req);
+  }
+
   Object.assign(task, body, { id: task.id });
   store.set(ws);
   audit.record({
