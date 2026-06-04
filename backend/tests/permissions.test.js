@@ -7,6 +7,7 @@ const http = require("node:http");
 const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
+const { TEST_ACCOUNTS, writeTestWorkspace } = require("./helpers/testWorkspace");
 
 let server;
 let port;
@@ -22,20 +23,21 @@ function request(method, urlPath, { token, body } = {}) {
         method,
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: "Bearer " + token } : {}),
+          ...(token ? { Cookie: token } : {}),
         },
       },
       (res) => {
         let raw = "";
         res.on("data", (c) => (raw += c));
         res.on("end", () => {
+          const cookie = res.headers["set-cookie"]?.[0];
           let parsed;
           try {
             parsed = raw ? JSON.parse(raw) : null;
           } catch {
             parsed = raw;
           }
-          resolve({ status: res.statusCode, body: parsed });
+          resolve({ status: res.statusCode, body: parsed, cookie });
         });
       }
     );
@@ -48,7 +50,7 @@ function request(method, urlPath, { token, body } = {}) {
 async function login(account, password) {
   const r = await request("POST", "/auth/login", { body: { account, password } });
   assert.equal(r.status, 200, `login failed for ${account}: ${JSON.stringify(r.body)}`);
-  return r.body.token;
+  return r.cookie;
 }
 
 async function waitForReady() {
@@ -67,7 +69,7 @@ async function waitForReady() {
 
 test.before(async () => {
   // 清理旧的数据文件，确保使用最新的 seed 数据
-  const dataDirPath = path.join(__dirname, "..", "data");
+  const dataDirPath = fs.mkdtempSync(path.join(os.tmpdir(), "rehab-perm-test-"));
   const workspaceFile = path.join(dataDirPath, "workspace.json");
   const dbFile = path.join(dataDirPath, "workspace.db");
   const dbShmFile = path.join(dataDirPath, "workspace.db-shm");
@@ -88,7 +90,8 @@ test.before(async () => {
   } catch {}
 
   // 给后端一份隔离的 data dir，避免污染主仓库 workspace.json
-  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "rehab-perm-test-"));
+  dataDir = dataDirPath;
+  writeTestWorkspace(dataDir);
   // server.js 直接读 __dirname/data，所以重定向方法是创建一份临时副本？太重。
   // 实际上 backend/data 在 .gitignore 之外的 workspace.json 是种子数据，启动时会自动重建。
   // 这里我们用单独的 PORT，并在测试结束后 kill。
@@ -100,6 +103,8 @@ test.before(async () => {
       HOST: "127.0.0.1",
       LOG_LEVEL: "error",
       LOG_TO_FILE: "0",
+      DATA_DIR: dataDir,
+      DB_FILE: path.join(dataDir, "workspace.db"),
       SQLITE_DUAL_WRITE: "true",
       SQLITE_PRIMARY_READ: "true",
     },
@@ -120,12 +125,12 @@ test.after(() => {
 });
 
 test("unauthenticated PATCH returns 401", async () => {
-  const r = await request("PATCH", "/customers/customer-101", { body: { name: "x" } });
+  const r = await request("PATCH", "/customers/test-customer", { body: { name: "x" } });
   assert.equal(r.status, 401);
 });
 
 test("login: invalid credentials", async () => {
-  const r = await request("POST", "/auth/login", { body: { account: "boss", password: "wrong" } });
+  const r = await request("POST", "/auth/login", { body: { account: TEST_ACCOUNTS.owner.account, password: "wrong" } });
   assert.equal(r.status, 401);
 });
 
@@ -135,8 +140,8 @@ test("login: bad payload returns 400", async () => {
 });
 
 test("therapist cannot manage customer pool (403)", async () => {
-  const token = await login("therapist", "therapist123");
-  const r = await request("PATCH", "/customers/customer-101", {
+  const token = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
+  const r = await request("PATCH", "/customers/test-customer", {
     token,
     body: { name: "试图越权" },
   });
@@ -144,8 +149,8 @@ test("therapist cannot manage customer pool (403)", async () => {
 });
 
 test("invalid customer patch returns 400", async () => {
-  const token = await login("boss", "boss123456");
-  const r = await request("PATCH", "/customers/customer-101", {
+  const token = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
+  const r = await request("PATCH", "/customers/test-customer", {
     token,
     body: { stage: "不存在的阶段" },
   });
@@ -153,8 +158,8 @@ test("invalid customer patch returns 400", async () => {
 });
 
 test("invalid task patch returns 400", async () => {
-  const token = await login("boss", "boss123456");
-  const r = await request("PATCH", "/tasks/task-101", {
+  const token = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
+  const r = await request("PATCH", "/tasks/test-task", {
     token,
     body: { priority: "urgent" },
   });
@@ -162,20 +167,20 @@ test("invalid task patch returns 400", async () => {
 });
 
 test("therapist cannot read audit log (403)", async () => {
-  const token = await login("therapist", "therapist123");
+  const token = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
   const r = await request("GET", "/audit", { token });
   assert.equal(r.status, 403);
 });
 
 test("owner can read audit log (200)", async () => {
-  const token = await login("boss", "boss123456");
+  const token = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
   const r = await request("GET", "/audit", { token });
   assert.equal(r.status, 200);
   assert.ok(Array.isArray(r.body.items));
 });
 
 test("workspace response masks apiKey and strips passwords", async () => {
-  const token = await login("boss", "boss123456");
+  const token = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
   const r = await request("GET", "/workspace", { token });
   assert.equal(r.status, 200);
   for (const u of r.body.workspace.users) {
@@ -188,7 +193,7 @@ test("workspace response masks apiKey and strips passwords", async () => {
 });
 
 test("ai.test requires ai.generate permission (therapist 403)", async () => {
-  const token = await login("therapist", "therapist123");
+  const token = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
   const r = await request("POST", "/ai/test", { token, body: {} });
   assert.equal(r.status, 403);
 });

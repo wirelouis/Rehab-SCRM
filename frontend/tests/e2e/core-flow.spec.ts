@@ -10,8 +10,8 @@ import { test, expect, type Page } from "@playwright/test";
 const todayStr = new Date().toISOString().slice(0, 10);
 
 const OWNER = {
-  id: "user-owner-1",
-  account: "boss",
+  id: "e2e-user-owner",
+  account: "e2e-owner",
   name: "吴总",
   title: "门店老板",
   role: "owner",
@@ -88,7 +88,7 @@ function seedWorkspace() {
         priority: "high",
         status: "open",
         assignedRole: "operations",
-        assignedUserId: "user-owner-1",
+        assignedUserId: "e2e-user-owner",
         note: "e2e 测试任务",
         createdAt: todayStr,
         completedAt: "",
@@ -99,37 +99,158 @@ function seedWorkspace() {
 }
 
 async function mockBackend(page: Page) {
-  await page.route("**/auth/login", (route) =>
-    route.fulfill({
+  let sessionValid = false;
+  const workspaceState = seedWorkspace();
+  let nextCustomerNumber = 1;
+
+  function pageResult<T>(items: T[]) {
+    return { items, total: items.length, page: 1, pageSize: 100 };
+  }
+
+  function filteredTasks(url: URL) {
+    const filter = url.searchParams.get("filter");
+    if (filter === "today") {
+      return workspaceState.tasks.filter((task) => task.status === "open" && task.dueDate === todayStr);
+    }
+    if (filter === "week") {
+      return workspaceState.tasks.filter((task) => task.status === "open");
+    }
+    if (filter === "done") {
+      return workspaceState.tasks.filter((task) => task.status === "done");
+    }
+    if (filter === "open") {
+      return workspaceState.tasks.filter((task) => task.status === "open");
+    }
+    return workspaceState.tasks;
+  }
+
+  await page.route("**/auth/login", (route) => {
+    sessionValid = true;
+    return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ token: "e2e-token", user: OWNER }),
-    })
+      headers: { "Set-Cookie": "token=e2e-session; HttpOnly; Path=/; SameSite=Strict" },
+      body: JSON.stringify({ user: OWNER }),
+    });
+  });
+  await page.route("**/auth/session", (route) =>
+    route.fulfill(
+      sessionValid
+        ? {
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: true, user: OWNER, userId: OWNER.id }),
+          }
+        : {
+            status: 401,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "unauthorized" }),
+          }
+    )
   );
   await page.route("**/workspace", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ workspace: seedWorkspace() }),
+      body: JSON.stringify({ workspace: workspaceState }),
     })
   );
   await page.route("**/workspace/sync", (route) =>
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ ok: true, syncedAt: todayStr, workspace: seedWorkspace() }),
+      body: JSON.stringify({ ok: true, syncedAt: todayStr, workspace: workspaceState }),
     })
   );
+  await page.route(/.*\/customers(?:\?.*)?$/, async (route) => {
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON();
+      const customer = {
+        ...body,
+        id: `e2e-customer-${nextCustomerNumber++}`,
+        followups: [],
+        ai: { insight: "", memberMessage: "", teamPlan: "", updatedAt: "" },
+      };
+      workspaceState.customers.unshift(customer);
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, customer }),
+      });
+    }
+
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(pageResult(workspaceState.customers)),
+    });
+  });
+  await page.route(/.*\/customers\/([^/]+)\/followups$/, async (route) => {
+    const customerId = route.request().url().match(/\/customers\/([^/]+)\/followups$/)?.[1] || "";
+    const customer = workspaceState.customers.find((item) => item.id === customerId);
+    if (!customer) {
+      return route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "not_found" }),
+      });
+    }
+
+    const body = route.request().postDataJSON();
+    const followup = {
+      id: `e2e-followup-${customer.followups.length + 1}`,
+      date: body.date || todayStr,
+      type: "跟进记录",
+      summary: body.content || "",
+      progress: "",
+      attention: "",
+      feeling: "",
+      plan: "",
+    };
+    customer.followups.unshift(followup);
+    return route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true, customer, followup }),
+    });
+  });
+  await page.route(/.*\/tasks(?:\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(pageResult(filteredTasks(new URL(route.request().url())))),
+    })
+  );
+  await page.route(/.*\/tasks\/([^/]+)\/complete$/, (route) => {
+    const taskId = route.request().url().match(/\/tasks\/([^/]+)\/complete$/)?.[1] || "";
+    const index = workspaceState.tasks.findIndex((task) => task.id === taskId);
+    if (index < 0) {
+      return route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "not_found" }),
+      });
+    }
+
+    const task = { ...workspaceState.tasks[index], status: "done", completedAt: new Date().toISOString() };
+    workspaceState.tasks[index] = task;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ ok: true, task }),
+    })
+  });
 }
 
 test("核心流程：登录 → 新建客户 → 加跟进 → 完成任务", async ({ page }) => {
+  await page.addInitScript(() => localStorage.clear());
   await mockBackend(page);
 
   // 1. 登录
   await page.goto("/");
   await page.fill("#login-api", "http://localhost:5173");
-  await page.fill("#login-account", "boss");
-  await page.fill("#login-password", "boss123456");
+  await page.fill("#login-account", "e2e-owner");
+  await page.fill("#login-password", "e2e-owner-password");
   await page.getByRole("button", { name: "登录", exact: true }).click();
 
   // 进入工作台

@@ -13,7 +13,7 @@
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
     "test:unit:coverage": "vitest run --coverage",
-    "test:e2e": "playwright test"
+    "test:e2e": "node tests/e2e/run-e2e.cjs"
   },
   "dependencies": {
     "@vueuse/core": "^11.2.0",

@@ -186,6 +186,11 @@ function nextTaskSeed(task: Task, customer: Customer | undefined): Partial<Task>
 
 export const useWorkspaceStore = defineStore("workspace", () => {
   const data = ref<WorkspaceData>(buildDefault());
+  const remoteLists = ref({
+    customers: { total: 0, page: 1, pageSize: 100, loading: false },
+    tasks: { total: 0, page: 1, pageSize: 100, loading: false },
+    users: { total: 0, page: 1, pageSize: 100, loading: false },
+  });
 
   function load() {
     try {
@@ -304,6 +309,61 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       content: `新建客户：${next.name}`,
     });
     return next;
+  }
+
+  async function loadCustomersFromBackend(params: workspaceApi.CustomerListParams = {}) {
+    if (!data.value.sync.backendConnected) return false;
+    remoteLists.value.customers.loading = true;
+    try {
+      const result = await workspaceApi.listCustomers({ page: 1, pageSize: 100, ...params });
+      data.value.customers = result.items;
+      remoteLists.value.customers = {
+        total: result.total,
+        page: result.page,
+        pageSize: result.pageSize,
+        loading: false,
+      };
+      return true;
+    } finally {
+      remoteLists.value.customers.loading = false;
+    }
+  }
+
+  async function loadTasksFromBackend(params: workspaceApi.TaskListParams = {}) {
+    if (!data.value.sync.backendConnected) return false;
+    remoteLists.value.tasks.loading = true;
+    try {
+      const result = await workspaceApi.listTasks({ page: 1, pageSize: 100, ...params });
+      data.value.tasks = result.items;
+      remoteLists.value.tasks = {
+        total: result.total,
+        page: result.page,
+        pageSize: result.pageSize,
+        loading: false,
+      };
+      return true;
+    } finally {
+      remoteLists.value.tasks.loading = false;
+    }
+  }
+
+  async function loadUsersFromBackend(params: { page?: number; pageSize?: number; search?: string; role?: string } = {}) {
+    if (!data.value.sync.backendConnected) return false;
+    const usersApi = await import("@/api/users");
+    remoteLists.value.users.loading = true;
+    try {
+      const result = await usersApi.listUsers({ page: 1, pageSize: 100, ...params });
+      data.value.users = result.items;
+      remoteLists.value.users = {
+        total: result.total,
+        page: result.page,
+        pageSize: result.pageSize,
+        loading: false,
+      };
+      return true;
+    } finally {
+      remoteLists.value.users.loading = false;
+    }
   }
 
   async function addFollowup(customerId: string, followup: Omit<Followup, "id">, actorName: string) {
@@ -513,12 +573,12 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (index >= 0) list.splice(index, 1);
     else list.push(permissionId);
     data.value.permissions[role] = [...list];
-    void syncIfRemote();
+    void savePermissionsToBackend();
   }
 
   function resetRolePermissions(role: Role) {
     data.value.permissions[role] = [...defaultRolePermissions[role]];
-    void syncIfRemote();
+    void savePermissionsToBackend();
   }
 
   function roleHasPermission(role: Role, permissionId: string) {
@@ -528,7 +588,36 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   // --- AI
   function markAiChecked() {
     data.value.ai.lastCheckedAt = now();
-    void syncIfRemote();
+    void saveAiToBackend();
+  }
+
+  async function saveMetaToBackend() {
+    if (!data.value.sync.backendConnected) return false;
+    await workspaceApi.patchMeta(data.value.meta);
+    data.value.sync.lastSyncedAt = now();
+    return true;
+  }
+
+  function aiPayload() {
+    const payload: Partial<WorkspaceData["ai"]> = { ...data.value.ai };
+    if (payload.apiKey && /^\*+/.test(payload.apiKey)) {
+      delete payload.apiKey;
+    }
+    return payload;
+  }
+
+  async function saveAiToBackend() {
+    if (!data.value.sync.backendConnected) return false;
+    await workspaceApi.patchAi(aiPayload());
+    data.value.sync.lastSyncedAt = now();
+    return true;
+  }
+
+  async function savePermissionsToBackend() {
+    if (!data.value.sync.backendConnected) return false;
+    await workspaceApi.patchPermissions(data.value.permissions);
+    data.value.sync.lastSyncedAt = now();
+    return true;
   }
 
   // --- 数据管理
@@ -615,6 +704,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   return {
     data,
+    remoteLists,
     customers,
     tasks,
     activities,
@@ -633,6 +723,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     load,
     setSyncBase,
     replaceAll,
+    loadCustomersFromBackend,
+    loadTasksFromBackend,
+    loadUsersFromBackend,
     addCustomer,
     addFollowup,
     completeTask,
@@ -646,6 +739,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     resetRolePermissions,
     roleHasPermission,
     markAiChecked,
+    saveMetaToBackend,
+    saveAiToBackend,
+    savePermissionsToBackend,
     exportSnapshot,
     importSnapshot,
     resetToSeed,

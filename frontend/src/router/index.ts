@@ -80,10 +80,13 @@ export const router = createRouter({
   ],
 });
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const auth = useAuthStore();
   const ui = useUIStore();
   const workspace = useWorkspaceStore();
+  if (auth.status === "idle" || auth.isChecking) {
+    await auth.ensureSession();
+  }
   if (!auth.isAuthenticated && !to.meta.public) {
     return { name: "login", query: { redirect: to.fullPath } };
   }

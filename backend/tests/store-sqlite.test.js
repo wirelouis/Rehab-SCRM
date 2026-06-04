@@ -329,3 +329,108 @@ test("SQLITE_PRIMARY_READ: JSON fields deserialized correctly", () => {
 
   testDb.close();
 });
+
+test("syncToDatabase: prunes missing rows without replacing retained users", () => {
+  const isolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), "rehab-store-sync-"));
+  const originalEnv = {
+    DATA_DIR: process.env.DATA_DIR,
+    DB_FILE: process.env.DB_FILE,
+    SQLITE_DUAL_WRITE: process.env.SQLITE_DUAL_WRITE,
+    SQLITE_PRIMARY_READ: process.env.SQLITE_PRIMARY_READ,
+  };
+
+  try {
+    process.env.DATA_DIR = isolatedDir;
+    process.env.DB_FILE = path.join(isolatedDir, "workspace.db");
+    process.env.SQLITE_DUAL_WRITE = "true";
+    process.env.SQLITE_PRIMARY_READ = "true";
+
+    delete require.cache[require.resolve("../lib/store")];
+    delete require.cache[require.resolve("../lib/db")];
+
+    const store = require("../lib/store");
+    const dbModule = require("../lib/db");
+
+    const fullWorkspace = {
+      workspaceCode: "sync-prune",
+      meta: { clinicName: "Sync Clinic", lastSavedAt: "2026-01-01T00:00:00Z" },
+      ai: { enabled: false, temperature: 0.4 },
+      permissions: {},
+      users: [
+        { id: "u1", account: "owner", password: "hash-1", name: "Owner", title: "Boss", role: "owner" },
+        { id: "u2", account: "ops", password: "hash-2", name: "Ops", title: "Ops", role: "operations" },
+      ],
+      customers: [
+        {
+          id: "c1",
+          name: "Customer One",
+          stage: "active",
+          status: "open",
+          operationsOwnerId: "u1",
+          therapistId: "u1",
+          tags: [],
+          ai: {},
+          followups: [],
+        },
+        {
+          id: "c2",
+          name: "Customer Two",
+          stage: "active",
+          status: "open",
+          operationsOwnerId: "u2",
+          therapistId: "u2",
+          tags: [],
+          ai: {},
+          followups: [],
+        },
+      ],
+      tasks: [
+        { id: "t1", customerId: "c1", title: "Task One", status: "open", assignedUserId: "u1" },
+        { id: "t2", customerId: "c2", title: "Task Two", status: "open", assignedUserId: "u2" },
+      ],
+      activities: [
+        { id: "a1", date: "2026-01-01T00:00:00Z", type: "note", customerId: "c1", actor: "u1", content: "one" },
+        { id: "a2", date: "2026-01-02T00:00:00Z", type: "note", customerId: "c2", actor: "u2", content: "two" },
+      ],
+    };
+
+    store.syncToDatabase(fullWorkspace);
+
+    const database = dbModule.getDb();
+    database
+      .prepare("INSERT INTO sessions (token, user_id, workspace_code, created_at, expires_at) VALUES (?, ?, ?, ?, ?)")
+      .run("token-u1", "u1", "sync-prune", "2026-01-01T00:00:00Z", Date.now() + 60_000);
+
+    const reducedWorkspace = {
+      ...fullWorkspace,
+      users: [{ ...fullWorkspace.users[0], name: "Owner Updated" }],
+      customers: [{ ...fullWorkspace.customers[0], name: "Customer One Updated" }],
+      tasks: [{ ...fullWorkspace.tasks[0], title: "Task One Updated" }],
+      activities: [{ ...fullWorkspace.activities[0], content: "one updated" }],
+    };
+
+    store.syncToDatabase(reducedWorkspace);
+
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM users").get().count, 1);
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM customers").get().count, 1);
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 1);
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM activities").get().count, 1);
+    assert.equal(database.prepare("SELECT name FROM users WHERE id = 'u1'").get().name, "Owner Updated");
+    assert.equal(database.prepare("SELECT name FROM customers WHERE id = 'c1'").get().name, "Customer One Updated");
+    assert.equal(database.prepare("SELECT title FROM tasks WHERE id = 't1'").get().title, "Task One Updated");
+    assert.equal(database.prepare("SELECT content FROM activities WHERE id = 'a1'").get().content, "one updated");
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM sessions WHERE token = 'token-u1'").get().count, 1);
+  } finally {
+    const loadedDb = require.cache[require.resolve("../lib/db")]?.exports;
+    if (loadedDb) loadedDb.close();
+
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+
+    delete require.cache[require.resolve("../lib/store")];
+    delete require.cache[require.resolve("../lib/db")];
+    fs.rmSync(isolatedDir, { recursive: true, force: true });
+  }
+});

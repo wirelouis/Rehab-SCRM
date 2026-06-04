@@ -1,22 +1,13 @@
-# Rehab SCRM Backend
+# Rehab-SCRM 后端
 
-本目录提供一个可本地直接运行的 Node 后端原型，用来承接前端里的“在线同步 / 后端连接”能力。
+这是 Rehab-SCRM 的本地后端服务，负责认证、权限、客户、任务、用户管理、设置保存和 AI 代理。
 
-## 能做什么
+## 启动
 
-- 提供真实的健康检查接口
-- 提供登录接口，返回会话 token
-- 提供会话校验接口，便于前端恢复登录态
-- 提供工作区读取接口
-- 提供工作区同步接口
-- 把用户、客户、任务、活动数据持久化到 `backend/data/workspace.json`
-
-## 启动方式
-
-Windows PowerShell:
+在后端目录运行：
 
 ```powershell
-.\backend\start-server.ps1
+npm.cmd run dev
 ```
 
 默认地址：
@@ -25,28 +16,68 @@ Windows PowerShell:
 http://127.0.0.1:3030
 ```
 
-## 预置账号
+也可以在项目根目录运行：
 
-- 老板：`boss / boss123456`
-- 运营：`ops / ops123456`
-- 治疗师：`therapist / therapist123`
+```powershell
+.\backend\start-server.ps1
+```
 
-## 接口
+## 初始化管理员
 
-- `GET /health`
-- `POST /auth/login`
-- `GET /auth/session`
-- `POST /auth/logout`
-- `GET /workspace`
-- `POST /workspace/sync`
+生产环境首次部署前，请运行：
 
-## 前端如何接
+```powershell
+node init-admin.js
+```
 
-在系统设置里填写：
+该脚本会创建第一个 `owner` 管理员账号。默认 seed 不再包含客户、任务、随访、活动、手机号或患者演示数据。
+如果当前只有空的 `workspace.json` 或空 SQLite 库，脚本会直接补齐第一个管理员；如果已经存在用户，脚本会拒绝覆盖。
 
-- 同步接口地址：`http://127.0.0.1:3030`
-- 工作区编码：`rehab-jingan-001`
+## 核心接口
 
-然后检测连接、切换为在线同步，再使用账号登录或手动同步。
+- `GET /health`：健康检查
+- `POST /auth/login`：登录并下发 HttpOnly Cookie
+- `GET /auth/session`：通过 Cookie 校验会话
+- `POST /auth/logout`：退出登录
+- `GET /users`：用户列表
+- `POST /users`：创建用户
+- `GET /customers`：客户列表，支持分页、搜索和筛选
+- `GET /tasks`：任务列表，支持分页、搜索和筛选
+- `PATCH /workspace/meta`：保存门店信息
+- `PATCH /workspace/ai`：保存 AI 配置
+- `PATCH /workspace/permissions`：保存权限矩阵
+- `GET /workspace`：兼容旧版全量读取
+- `POST /workspace/sync`：兼容旧版全量同步
 
-首次启动时，后端会先使用 `backend/data/workspace.json` 中的服务端数据；如果你希望后端和当前前端演示数据完全一致，登录后点击“推送到后端”即可把当前工作区写入服务端。
+## 数据存储
+
+默认数据文件：
+
+```text
+backend/data/workspace.db
+backend/data/workspace.json
+```
+
+SQLite 是主数据源，JSON 是镜像和导入导出兼容用途。`backend/data/*` 已被 `.gitignore` 忽略，避免敏感业务数据进入仓库。
+
+可通过环境变量覆盖：
+
+| 变量 | 说明 |
+| --- | --- |
+| `DATA_DIR` | 数据目录 |
+| `DB_FILE` | SQLite 文件路径 |
+| `PORT` | 服务端口 |
+| `HOST` | 监听地址 |
+| `NODE_ENV` | 运行环境 |
+| `SESSION_TTL_HOURS` | 会话有效期 |
+| `CORS_ORIGINS` | 允许跨域来源 |
+| `ENCRYPTION_KEY` | AI API Key 加密主密钥 |
+
+## 测试
+
+```powershell
+npm.cmd test
+npm.cmd run lint
+```
+
+集成测试会使用临时 `DATA_DIR` / `DB_FILE`，不会污染本地业务数据。

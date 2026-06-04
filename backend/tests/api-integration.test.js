@@ -1,0 +1,181 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const http = require("node:http");
+const path = require("node:path");
+const fs = require("node:fs");
+const os = require("node:os");
+const { spawn } = require("node:child_process");
+const { TEST_ACCOUNTS, writeTestWorkspace } = require("./helpers/testWorkspace");
+
+let appServer;
+let aiServer;
+let port;
+let aiPort;
+let dataDir;
+let lastAiRequest;
+
+function request(method, urlPath, { cookie, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: "127.0.0.1",
+        port,
+        path: urlPath,
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          ...(cookie ? { Cookie: cookie } : {}),
+        },
+      },
+      (res) => {
+        let raw = "";
+        res.on("data", (chunk) => (raw += chunk));
+        res.on("end", () => {
+          const responseCookie = res.headers["set-cookie"]?.[0];
+          try {
+            resolve({ status: res.statusCode, body: raw ? JSON.parse(raw) : null, cookie: responseCookie });
+          } catch {
+            resolve({ status: res.statusCode, body: raw, cookie: responseCookie });
+          }
+        });
+      }
+    );
+    req.on("error", reject);
+    if (body !== undefined) req.write(JSON.stringify(body));
+    req.end();
+  });
+}
+
+async function login(account = TEST_ACCOUNTS.owner.account, password = TEST_ACCOUNTS.owner.password) {
+  const res = await request("POST", "/auth/login", { body: { account, password } });
+  assert.equal(res.status, 200, `login failed: ${JSON.stringify(res.body)}`);
+  assert.equal(res.body.token, undefined);
+  assert.ok(res.cookie);
+  return res.cookie;
+}
+
+async function waitForReady() {
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    try {
+      const res = await request("GET", "/health");
+      if (res.status === 200) return;
+    } catch {
+      /* still booting */
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("backend never became ready");
+}
+
+function stopProcess(proc) {
+  return new Promise((resolve) => {
+    if (!proc || proc.killed) return resolve();
+    proc.once("exit", resolve);
+    proc.kill("SIGTERM");
+    setTimeout(resolve, 1000);
+  });
+}
+
+test.before(async () => {
+  aiServer = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      lastAiRequest = {
+        path: req.url,
+        authorization: req.headers.authorization,
+        body: raw ? JSON.parse(raw) : null,
+      };
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "AI OK" } }] }));
+    });
+  });
+  await new Promise((resolve) => aiServer.listen(0, "127.0.0.1", resolve));
+  aiPort = aiServer.address().port;
+
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "rehab-api-test-"));
+  writeTestWorkspace(dataDir);
+  port = 15000 + Math.floor(Math.random() * 1000);
+  appServer = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
+    env: {
+      ...process.env,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      NODE_ENV: "test",
+      LOG_LEVEL: "error",
+      LOG_TO_FILE: "0",
+      DATA_DIR: dataDir,
+      DB_FILE: path.join(dataDir, "workspace.db"),
+      SQLITE_DUAL_WRITE: "true",
+      SQLITE_PRIMARY_READ: "true",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  await waitForReady();
+});
+
+test.after(async () => {
+  await stopProcess(appServer);
+  if (aiServer) await new Promise((resolve) => aiServer.close(resolve));
+  if (dataDir) {
+    try {
+      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch {
+      /* ignore locked temp files on Windows */
+    }
+  }
+});
+
+test("cookie session refreshes via GET /auth/session", async () => {
+  const cookie = await login();
+  const session = await request("GET", "/auth/session", { cookie });
+  assert.equal(session.status, 200);
+  assert.equal(session.body.user.account, TEST_ACCOUNTS.owner.account);
+});
+
+test("created user is visible from GET /users", async () => {
+  const cookie = await login();
+  const create = await request("POST", "/users", {
+    cookie,
+    body: {
+      account: "apiuser",
+      password: "password123",
+      name: "API User",
+      title: "Tester",
+      role: "operations",
+    },
+  });
+  assert.equal(create.status, 201);
+
+  const list = await request("GET", "/users?search=apiuser&page=1&pageSize=20", { cookie });
+  assert.equal(list.status, 200);
+  assert.equal(list.body.total, 1);
+  assert.equal(list.body.items[0].account, "apiuser");
+  assert.equal(list.body.items[0].password, undefined);
+});
+
+test("AI test uses the latest saved AI config", async () => {
+  const cookie = await login();
+  const aiBaseUrl = `http://127.0.0.1:${aiPort}`;
+
+  const patch = await request("PATCH", "/workspace/ai", {
+    cookie,
+    body: {
+      enabled: true,
+      baseUrl: aiBaseUrl,
+      model: "integration-model",
+      apiKey: "sk-integration",
+      temperature: 0.2,
+    },
+  });
+  assert.equal(patch.status, 200);
+
+  const testConnection = await request("POST", "/ai/test", { cookie, body: {} });
+  assert.equal(testConnection.status, 200);
+  assert.equal(testConnection.body.content, "AI OK");
+  assert.equal(lastAiRequest.path, "/chat/completions");
+  assert.equal(lastAiRequest.authorization, "Bearer sk-integration");
+  assert.equal(lastAiRequest.body.model, "integration-model");
+  assert.equal(lastAiRequest.body.temperature, 0.2);
+});

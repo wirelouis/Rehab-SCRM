@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 /**
- * init-admin.js - 生产环境初始化第一个 owner 账号
+ * 生产环境初始化第一个 owner 账号。
  *
  * 用法：
  *   node init-admin.js
  *
- * 交互式创建第一个管理员账号，密码自动用 bcrypt 加密。
+ * 如果当前 workspace 中已经存在用户，脚本会拒绝覆盖。
+ * 如果只有空 workspace.json 或空 SQLite 库，脚本会写入第一个管理员账号。
  */
 
 const fs = require("fs");
@@ -13,20 +14,78 @@ const path = require("path");
 const readline = require("readline");
 const bcrypt = require("bcryptjs");
 
-const DATA_DIR = path.join(__dirname, "data");
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "workspace.json");
 
-// 确保目录存在
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+function ensureDir(dir) {
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
-// 检查 workspace.json 是否已存在
-if (fs.existsSync(DATA_FILE)) {
-  console.error("❌ workspace.json 已存在，初始化终止。");
-  console.error("   如需重新初始化，请先备份并删除现有文件：");
-  console.error(`   cp ${DATA_FILE} ${DATA_FILE}.backup && rm ${DATA_FILE}`);
+function readJsonWorkspace() {
+  if (!fs.existsSync(DATA_FILE)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
+  } catch (err) {
+    console.error(`workspace.json 解析失败：${err.message}`);
+    process.exit(1);
+  }
+}
+
+function hasWorkspaceData(workspace) {
+  return Boolean(
+    workspace &&
+      (workspace.workspaceCode ||
+        (workspace.users || []).length ||
+        (workspace.customers || []).length ||
+        (workspace.tasks || []).length ||
+        (workspace.activities || []).length)
+  );
+}
+
+function loadDatabaseWorkspace() {
+  try {
+    const db = require("./lib/db");
+    const migrations = require("./lib/migrations");
+    const store = require("./lib/store");
+    db.init();
+    migrations.runMigrations();
+    return store.loadFromDatabase();
+  } catch {
+    return null;
+  }
+}
+
+function failIfUsersExist(workspace, source) {
+  if ((workspace?.users || []).length === 0) return;
+  console.error(`${source} 中已经存在用户，初始化终止。`);
+  console.error("如需重建，请先备份并清理现有数据文件。");
   process.exit(1);
+}
+
+function baseWorkspace() {
+  const fromJson = readJsonWorkspace();
+  const fromDb = loadDatabaseWorkspace();
+
+  failIfUsersExist(fromDb, "SQLite");
+  failIfUsersExist(fromJson, "workspace.json");
+
+  if (hasWorkspaceData(fromDb)) return fromDb;
+  if (fromJson) return fromJson;
+  return require("./seed")();
+}
+
+function writeWorkspace(workspace) {
+  ensureDir(DATA_DIR);
+  const tmp = DATA_FILE + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(workspace, null, 2), "utf-8");
+  fs.renameSync(tmp, DATA_FILE);
+
+  try {
+    const store = require("./lib/store");
+    store.syncToDatabase(workspace);
+  } catch (err) {
+    console.warn(`SQLite 同步失败，但 workspace.json 已写入：${err.message}`);
+  }
 }
 
 const rl = readline.createInterface({
@@ -40,6 +99,11 @@ function question(prompt) {
   });
 }
 
+function questionWithDefault(label, value) {
+  const suffix = value ? ` [${value}]` : "";
+  return question(`${label}${suffix}: `);
+}
+
 function questionSecret(prompt) {
   return new Promise((resolve) => {
     const stdin = process.stdin;
@@ -47,9 +111,7 @@ function questionSecret(prompt) {
 
     process.stdout.write(prompt);
 
-    if (stdin.setRawMode) {
-      stdin.setRawMode(true);
-    }
+    if (stdin.setRawMode) stdin.setRawMode(true);
 
     let password = "";
 
@@ -59,17 +121,17 @@ function questionSecret(prompt) {
       switch (char) {
         case "\n":
         case "\r":
-        case "": // Ctrl-D
-          stdin.setRawMode(wasRaw);
+        case "\u0004":
+          if (stdin.setRawMode) stdin.setRawMode(wasRaw);
           process.stdout.write("\n");
           resolve(password);
           break;
-        case "": // Ctrl-C
-          stdin.setRawMode(wasRaw);
+        case "\u0003":
+          if (stdin.setRawMode) stdin.setRawMode(wasRaw);
           process.stdout.write("\n");
           process.exit(1);
           break;
-        case "": // Backspace
+        case "\u007f":
         case "\b":
           if (password.length > 0) {
             password = password.slice(0, -1);
@@ -88,119 +150,82 @@ function questionSecret(prompt) {
 }
 
 async function main() {
-  console.log("🚀 Rehab SCRM - 初始化管理员账号\n");
+  const existing = baseWorkspace();
 
-  const workspaceCode = await question("门店编码 (例如 rehab-jingan-001): ");
-  if (!workspaceCode.trim()) {
-    console.error("❌ 门店编码不能为空");
+  console.log("Rehab-SCRM 管理员初始化\n");
+
+  const workspaceCodeInput = await questionWithDefault("门店编码", existing.workspaceCode || "");
+  const workspaceCode = workspaceCodeInput.trim() || existing.workspaceCode || "";
+  if (!workspaceCode) {
+    console.error("门店编码不能为空");
     process.exit(1);
   }
 
-  const clinicName = await question("门店名称 (例如 愈康康复门店): ");
-  const branchName = await question("分店名称 (例如 静安旗舰店): ");
+  const clinicNameInput = await questionWithDefault("门店名称", existing.meta?.clinicName || "");
+  const branchNameInput = await questionWithDefault("分店名称", existing.meta?.branchName || "");
 
-  console.log("\n--- 创建第一个管理员账号 (role: owner) ---\n");
+  console.log("\n创建第一个管理员账号（role: owner）\n");
 
   const account = await question("管理员账号: ");
-  if (!account.trim() || account.length < 3) {
-    console.error("❌ 账号不能为空且至少 3 个字符");
+  if (!account.trim() || account.trim().length < 3) {
+    console.error("账号不能为空，且至少 3 个字符");
     process.exit(1);
   }
 
   const password = await questionSecret("管理员密码: ");
   if (!password || password.length < 6) {
-    console.error("❌ 密码不能为空且至少 6 个字符");
+    console.error("密码不能为空，且至少 6 个字符");
     process.exit(1);
   }
 
   const passwordConfirm = await questionSecret("确认密码: ");
   if (password !== passwordConfirm) {
-    console.error("❌ 两次密码输入不一致");
+    console.error("两次密码输入不一致");
     process.exit(1);
   }
 
   const name = await question("管理员姓名: ");
-  const title = await question("职位 (例如 门店老板): ");
+  const title = await question("职位: ");
 
   rl.close();
 
-  console.log("\n⏳ 正在生成 bcrypt 密码哈希...");
-  const hashedPassword = bcrypt.hashSync(password, 10);
-
   const workspace = {
-    workspaceCode: workspaceCode.trim(),
+    ...existing,
+    workspaceCode,
     meta: {
-      clinicName: clinicName.trim() || "康复门店",
-      branchName: branchName.trim() || "",
-      servicePhone: "",
-      address: "",
-      lastSavedAt: "",
-    },
-    ai: {
-      enabled: false,
-      baseUrl: "https://api.openai.com/v1",
-      model: "",
-      apiKey: "",
-      temperature: 0.4,
-      lastCheckedAt: "",
-    },
-    permissions: {
-      owner: [
-        "analytics.view",
-        "customers.view_all",
-        "tasks.view_all",
-        "permissions.manage",
-        "users.manage",
-        "ai.manage",
-        "sync.manage",
-        "settings.view",
-      ],
-      operations: [
-        "customer_pool.manage",
-        "tasks.execute",
-        "outreach.manage",
-        "risk.manage",
-        "ai.generate",
-        "settings.view",
-      ],
-      therapist: [
-        "therapy.schedule",
-        "followup.record",
-        "rehab.feedback",
-        "plan.manage",
-        "customer_detail.view",
-        "settings.view",
-      ],
+      ...(existing.meta || {}),
+      clinicName: clinicNameInput.trim() || existing.meta?.clinicName || "康复门店",
+      branchName: branchNameInput.trim() || existing.meta?.branchName || "",
+      servicePhone: existing.meta?.servicePhone || "",
+      address: existing.meta?.address || "",
+      lastSavedAt: existing.meta?.lastSavedAt || "",
     },
     users: [
       {
         id: `user-${Date.now()}`,
         account: account.trim(),
-        password: hashedPassword,
+        password: bcrypt.hashSync(password, 10),
         name: name.trim() || account.trim(),
         title: title.trim() || "管理员",
         role: "owner",
       },
     ],
-    customers: [],
-    tasks: [],
-    activities: [],
+    customers: existing.customers || [],
+    tasks: existing.tasks || [],
+    activities: existing.activities || [],
   };
 
-  const json = JSON.stringify(workspace, null, 2);
-  const tmp = DATA_FILE + ".tmp";
-  fs.writeFileSync(tmp, json, "utf-8");
-  fs.renameSync(tmp, DATA_FILE);
+  writeWorkspace(workspace);
 
-  console.log(`\n✅ 初始化完成！`);
-  console.log(`   workspace.json 已创建：${DATA_FILE}`);
-  console.log(`   门店编码：${workspaceCode}`);
-  console.log(`   管理员账号：${account}`);
-  console.log(`\n🚀 现在可以启动后端服务：`);
-  console.log(`   cd backend && node server.js`);
+  console.log("\n初始化完成。");
+  console.log(`workspace.json：${DATA_FILE}`);
+  console.log(`门店编码：${workspaceCode}`);
+  console.log(`管理员账号：${account.trim()}`);
+  console.log("\n现在可以启动后端服务：");
+  console.log("npm.cmd run dev");
 }
 
 main().catch((err) => {
-  console.error(`\n❌ 初始化失败：${err.message}`);
+  console.error(`初始化失败：${err.message}`);
   process.exit(1);
 });

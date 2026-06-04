@@ -27,6 +27,7 @@ const focusId = ref<string>("");
 const isPulsing = ref(false);
 
 onMounted(() => {
+  void loadRemoteTasks();
   const f = route.query.focus;
   if (typeof f === "string") {
     focusId.value = f;
@@ -36,6 +37,17 @@ onMounted(() => {
     }, 2000);
   }
 });
+
+async function loadRemoteTasks() {
+  if (!workspace.sync.backendConnected) return;
+  try {
+    await workspace.loadTasksFromBackend({
+      filter: filter.value === "all" ? "open" : filter.value,
+    });
+  } catch {
+    ui.flash("任务列表加载失败", "danger");
+  }
+}
 
 const filters: { key: FilterKey; label: string; getCount: () => number }[] = [
   { key: "today", label: "今日", getCount: () => workspace.todayTasks.length },
@@ -58,6 +70,7 @@ const filters: { key: FilterKey; label: string; getCount: () => number }[] = [
 ];
 
 const visibleTasks = computed(() => {
+  if (workspace.sync.backendConnected) return workspace.tasks;
   switch (filter.value) {
     case "today":
       return workspace.todayTasks;
@@ -86,6 +99,7 @@ const allSelected = computed(
 
 watch(filter, () => {
   selected.value = [];
+  void loadRemoteTasks();
 });
 
 function isSelected(id: string) {
@@ -124,8 +138,9 @@ function priorityLabel(p: string) {
   return { critical: "紧急", high: "高优先", medium: "常规", low: "低优先" }[p] || p;
 }
 
-function complete(taskId: string) {
-  workspace.completeTask(taskId, auth.user?.name || "未知");
+async function complete(taskId: string) {
+  await workspace.completeTask(taskId, auth.user?.name || "未知");
+  await loadRemoteTasks();
   ui.flash("任务已完成", "success");
 }
 function snooze(taskId: string, days: number) {

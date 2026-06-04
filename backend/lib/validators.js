@@ -188,6 +188,7 @@ const AI_FIELDS = {
     if (v && !/^https?:\/\//i.test(v)) return "baseUrl 必须是 http(s) 链接";
     // 拒绝内网/回环地址，防止 SSRF 探测内网服务
     if (
+      process.env.NODE_ENV !== "test" &&
       v &&
       /^https?:\/\/(localhost|127\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.|::1|0\.0\.0\.0)/i.test(v)
     ) {

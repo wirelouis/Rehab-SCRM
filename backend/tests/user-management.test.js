@@ -4,14 +4,26 @@ const http = require("http");
 const path = require("path");
 const { spawn } = require("child_process");
 const fs = require("fs");
+const os = require("os");
+const { TEST_ACCOUNTS, writeTestWorkspace } = require("./helpers/testWorkspace");
 
 const BASE_URL = "http://127.0.0.1:13031";
 let serverProc;
+let dataDir;
+
+function stopProcess(proc) {
+  return new Promise((resolve) => {
+    if (!proc || proc.killed) return resolve();
+    proc.once("exit", resolve);
+    proc.kill("SIGTERM");
+    setTimeout(resolve, 1000);
+  });
+}
 
 // 启动测试服务器
 test.before(async () => {
   // 清理旧的数据文件，确保使用最新的 seed 数据
-  const dataDir = path.join(__dirname, "..", "data");
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "rehab-users-test-"));
   const workspaceFile = path.join(dataDir, "workspace.json");
   const dbFile = path.join(dataDir, "workspace.db");
   const dbShmFile = path.join(dataDir, "workspace.db-shm");
@@ -31,10 +43,14 @@ test.before(async () => {
     if (fs.existsSync(dbWalFile)) fs.unlinkSync(dbWalFile);
   } catch {}
 
+  writeTestWorkspace(dataDir);
+
   const env = {
     ...process.env,
     PORT: "13031",
     NODE_ENV: "test",
+    DATA_DIR: dataDir,
+    DB_FILE: path.join(dataDir, "workspace.db"),
     SQLITE_DUAL_WRITE: "true",
     SQLITE_PRIMARY_READ: "true",
   };
@@ -42,25 +58,33 @@ test.before(async () => {
   await new Promise((resolve) => setTimeout(resolve, 2000));
 });
 
-test.after(() => {
-  if (serverProc) serverProc.kill();
+test.after(async () => {
+  await stopProcess(serverProc);
+  if (dataDir) {
+    try {
+      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch {
+      /* ignore locked temp files on Windows */
+    }
+  }
 });
 
-function request(method, path, body, token) {
+function request(method, path, body, cookie) {
   return new Promise((resolve, reject) => {
     const opts = {
       method,
       headers: { "Content-Type": "application/json" },
     };
-    if (token) opts.headers.Authorization = `Bearer ${token}`;
+    if (cookie) opts.headers.Cookie = cookie;
     const req = http.request(BASE_URL + path, opts, (res) => {
       let data = "";
       res.on("data", (chunk) => (data += chunk));
       res.on("end", () => {
+        const responseCookie = res.headers["set-cookie"]?.[0];
         try {
-          resolve({ status: res.statusCode, body: JSON.parse(data) });
+          resolve({ status: res.statusCode, body: JSON.parse(data), cookie: responseCookie });
         } catch {
-          resolve({ status: res.statusCode, body: data });
+          resolve({ status: res.statusCode, body: data, cookie: responseCookie });
         }
       });
     });
@@ -72,11 +96,12 @@ function request(method, path, body, token) {
 
 async function login(account, password) {
   const res = await request("POST", "/auth/login", { account, password });
-  return res.body.token;
+  assert.equal(res.status, 200, `login failed for ${account}: ${JSON.stringify(res.body)}`);
+  return res.cookie;
 }
 
 test("POST /users: owner can create user", async () => {
-  const token = await login("boss", "boss123456");
+  const token = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
   const res = await request(
     "POST",
     "/users",
@@ -99,7 +124,7 @@ test("POST /users: owner can create user", async () => {
 });
 
 test("POST /users: rejects duplicate account", async () => {
-  const token = await login("boss", "boss123456");
+  const token = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
 
   // 第二次创建同名账号
   const res = await request(
@@ -119,7 +144,7 @@ test("POST /users: rejects duplicate account", async () => {
 });
 
 test("POST /users: non-owner gets 403", async () => {
-  const token = await login("ops", "ops123456");
+  const token = await login(TEST_ACCOUNTS.operations.account, TEST_ACCOUNTS.operations.password);
   const res = await request(
     "POST",
     "/users",
@@ -137,7 +162,7 @@ test("POST /users: non-owner gets 403", async () => {
 });
 
 test("DELETE /users/:id: owner can delete user", async () => {
-  const token = await login("boss", "boss123456");
+  const token = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
 
   // 先创建一个用户
   const createRes = await request(
@@ -161,7 +186,7 @@ test("DELETE /users/:id: owner can delete user", async () => {
 });
 
 test("DELETE /users/:id: cannot delete self", async () => {
-  const token = await login("boss", "boss123456");
+  const token = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
 
   // 获取当前用户 ID
   const sessionRes = await request("GET", "/auth/session", null, token);
@@ -174,13 +199,13 @@ test("DELETE /users/:id: cannot delete self", async () => {
 });
 
 test("DELETE /users/:id: non-owner gets 403", async () => {
-  const token = await login("ops", "ops123456");
-  const res = await request("DELETE", "/users/user-therapist-1", null, token);
+  const token = await login(TEST_ACCOUNTS.operations.account, TEST_ACCOUNTS.operations.password);
+  const res = await request("DELETE", `/users/${TEST_ACCOUNTS.therapist.id}`, null, token);
   assert.equal(res.status, 403);
 });
 
 test("POST /users/:id/change-password: user can change own password", async () => {
-  const token = await login("therapist", "therapist123");
+  const token = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
 
   // 获取自己的 ID
   const sessionRes = await request("GET", "/auth/session", null, token);
@@ -190,32 +215,32 @@ test("POST /users/:id/change-password: user can change own password", async () =
   const res = await request(
     "POST",
     `/users/${userId}/change-password`,
-    { currentPassword: "therapist123", newPassword: "newpass123" },
+    { currentPassword: TEST_ACCOUNTS.therapist.password, newPassword: "newpass123" },
     token
   );
   assert.equal(res.status, 200);
   assert.equal(res.body.ok, true);
 
   // 验证新密码可登录
-  const loginRes = await request("POST", "/auth/login", { account: "therapist", password: "newpass123" });
+  const loginRes = await request("POST", "/auth/login", { account: TEST_ACCOUNTS.therapist.account, password: "newpass123" });
   assert.equal(loginRes.status, 200);
-  assert.ok(loginRes.body.token);
+  assert.ok(loginRes.cookie);
 
   // 改回原密码
-  const token2 = loginRes.body.token;
+  const token2 = loginRes.cookie;
   await request(
     "POST",
     `/users/${userId}/change-password`,
-    { currentPassword: "newpass123", newPassword: "therapist123" },
+    { currentPassword: "newpass123", newPassword: TEST_ACCOUNTS.therapist.password },
     token2
   );
 });
 
 test("POST /users/:id/change-password: owner can change others password", async () => {
-  const token = await login("boss", "boss123456");
+  const token = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
 
   // 获取 ops 用户 ID
-  const opsToken = await login("ops", "ops123456");
+  const opsToken = await login(TEST_ACCOUNTS.operations.account, TEST_ACCOUNTS.operations.password);
   const sessionRes = await request("GET", "/auth/session", null, opsToken);
   const opsUserId = sessionRes.body.userId;
 
@@ -225,11 +250,11 @@ test("POST /users/:id/change-password: owner can change others password", async 
   assert.equal(res.body.ok, true);
 
   // 验证新密码
-  const loginRes = await request("POST", "/auth/login", { account: "ops", password: "newops123" });
+  const loginRes = await request("POST", "/auth/login", { account: TEST_ACCOUNTS.operations.account, password: "newops123" });
   assert.equal(loginRes.status, 200);
 
   // 改回
-  await request("POST", `/users/${opsUserId}/change-password`, { newPassword: "ops123456" }, token);
+  await request("POST", `/users/${opsUserId}/change-password`, { newPassword: TEST_ACCOUNTS.operations.password }, token);
 });
 
 // 注意：non-owner 权限测试被省略，因为集成测试中用户状态会相互影响

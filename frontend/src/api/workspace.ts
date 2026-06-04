@@ -6,6 +6,13 @@ interface WorkspaceEnvelope {
   summary?: unknown;
 }
 
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 // ─── LEGACY: Full workspace sync ───
 export async function getWorkspace(): Promise<WorkspaceData> {
   const result = await request<WorkspaceEnvelope>("/workspace");
@@ -19,9 +26,53 @@ export function syncWorkspace(data: WorkspaceData) {
   });
 }
 
+export function patchMeta(meta: Partial<WorkspaceData["meta"]>) {
+  return request<{ ok: true; meta: Partial<WorkspaceData["meta"]> }>("/workspace/meta", {
+    method: "PATCH",
+    body: JSON.stringify(meta),
+  });
+}
+
+export function patchAi(ai: Partial<WorkspaceData["ai"]>) {
+  return request<{ ok: true; ai: Partial<WorkspaceData["ai"]> }>("/workspace/ai", {
+    method: "PATCH",
+    body: JSON.stringify(ai),
+  });
+}
+
+export function patchPermissions(permissions: WorkspaceData["permissions"]) {
+  return request<{ ok: true; permissions: WorkspaceData["permissions"] }>("/workspace/permissions", {
+    method: "PATCH",
+    body: JSON.stringify({ permissions }),
+  });
+}
+
 // ─── Granular APIs ───
 
 // Customers
+export interface CustomerListParams {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  stage?: string;
+  status?: string;
+}
+
+function query(params: Record<string, string | number | undefined>) {
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "" && value !== "all") q.set(key, String(value));
+  }
+  const text = q.toString();
+  return text ? `?${text}` : "";
+}
+
+export function listCustomers(params: CustomerListParams = {}) {
+  return request<PaginatedResponse<Customer>>(
+    `/customers${query({ page: params.page, pageSize: params.pageSize, search: params.search, stage: params.stage, status: params.status })}`
+  );
+}
+
 export async function createCustomer(customer: Omit<Customer, "id" | "followups" | "ai">): Promise<Customer> {
   const result = await request<{ ok: true; customer: Customer }>("/customers", {
     method: "POST",
@@ -50,6 +101,32 @@ export async function addFollowup(
 }
 
 // Tasks
+export interface TaskListParams {
+  page?: number;
+  pageSize?: number;
+  filter?: string;
+  search?: string;
+  status?: string;
+  customerId?: string;
+  assignedUserId?: string;
+  priority?: string;
+}
+
+export function listTasks(params: TaskListParams = {}) {
+  return request<PaginatedResponse<Task>>(
+    `/tasks${query({
+      page: params.page,
+      pageSize: params.pageSize,
+      filter: params.filter,
+      search: params.search,
+      status: params.status,
+      customerId: params.customerId,
+      assignedUserId: params.assignedUserId,
+      priority: params.priority,
+    })}`
+  );
+}
+
 export async function createTask(task: Omit<Task, "id" | "createdAt" | "completedAt">): Promise<Task> {
   const result = await request<{ ok: true; task: Task }>("/tasks", {
     method: "POST",

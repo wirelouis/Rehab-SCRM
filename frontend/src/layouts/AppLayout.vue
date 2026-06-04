@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import { onMounted, watch } from "vue";
+import { watch } from "vue";
 import { RouterView, useRoute } from "vue-router";
 import Sidebar from "@/components/layout/Sidebar.vue";
 import Topbar from "@/components/layout/Topbar.vue";
 import ErrorBoundary from "@/components/common/ErrorBoundary.vue";
-import { useWorkspaceStore } from "@/stores/workspace";
-import { useAuthStore } from "@/stores/auth";
 import { useUIStore } from "@/stores/ui";
 
-const workspace = useWorkspaceStore();
-const auth = useAuthStore();
 const ui = useUIStore();
 const route = useRoute();
 
@@ -18,19 +14,6 @@ watch(
   () => route.fullPath,
   () => ui.closeMobileSidebar()
 );
-
-onMounted(async () => {
-  workspace.load();
-  auth.hydrate();
-  if (auth.token) {
-    try {
-      const ok = await workspace.pullFromBackend();
-      if (ok) ui.flash("已从服务器同步最新数据", "success");
-    } catch {
-      ui.flash("拉取服务器数据失败，已切换到本地模式", "danger");
-    }
-  }
-});
 </script>
 
 <template>

@@ -2,16 +2,18 @@ const fs = require("fs");
 const path = require("path");
 const { log } = require("./logger");
 
-const DATA_DIR = path.join(__dirname, "..", "data");
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
 const DATA_FILE = path.join(DATA_DIR, "workspace.json");
 const SNAPSHOT_DIR = path.join(DATA_DIR, "snapshots");
 const MAX_SNAPSHOTS = 10;
 const MAX_ACTIVITIES = 500;
 const FLUSH_DELAY = 1000;
 
-// 环境变量控制双写模式
-const SQLITE_DUAL_WRITE = process.env.SQLITE_DUAL_WRITE === "true";
-const SQLITE_PRIMARY_READ = process.env.SQLITE_PRIMARY_READ === "true";
+// SQLite is the primary backend store. JSON is kept as a local mirror for
+// import/export compatibility and snapshots. The old flags remain only for
+// explicit legacy test/dev scenarios.
+const SQLITE_DUAL_WRITE = process.env.SQLITE_DUAL_WRITE !== "false";
+const SQLITE_PRIMARY_READ = process.env.SQLITE_PRIMARY_READ !== "false";
 
 let cache = null;
 let dirty = false;
@@ -19,7 +21,7 @@ let flushTimer = null;
 let db = null;
 let dbModule = null;
 
-// 初始化 SQLite（如果启用）
+// 初始化 SQLite
 function ensureDb() {
   if (!db && (SQLITE_DUAL_WRITE || SQLITE_PRIMARY_READ)) {
     try {
@@ -37,6 +39,41 @@ function ensureDir(dir) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 }
 
+function hasWorkspaceData(workspace) {
+  return Boolean(
+    workspace &&
+      (workspace.workspaceCode ||
+        (workspace.users || []).length ||
+        (workspace.customers || []).length ||
+        (workspace.tasks || []).length ||
+        (workspace.activities || []).length)
+  );
+}
+
+function readJsonWorkspace() {
+  if (!fs.existsSync(DATA_FILE)) return null;
+  return JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
+}
+
+function seedWorkspace() {
+  return require("../seed")();
+}
+
+function nullableRef(value) {
+  return value || null;
+}
+
+function pruneMissingRows(database, table, ids) {
+  const keptIds = (ids || []).filter(Boolean);
+  if (keptIds.length === 0) {
+    database.prepare(`DELETE FROM ${table}`).run();
+    return;
+  }
+
+  const placeholders = keptIds.map(() => "?").join(", ");
+  database.prepare(`DELETE FROM ${table} WHERE id NOT IN (${placeholders})`).run(...keptIds);
+}
+
 // ========== SQLite 同步函数 ==========
 
 /**
@@ -48,8 +85,35 @@ function syncToDatabase(workspace) {
 
   try {
     dbModule.transaction(() => {
+      pruneMissingRows(
+        database,
+        "activities",
+        (workspace.activities || []).map((item) => item.id)
+      );
+      pruneMissingRows(
+        database,
+        "tasks",
+        (workspace.tasks || []).map((item) => item.id)
+      );
+      pruneMissingRows(
+        database,
+        "customers",
+        (workspace.customers || []).map((item) => item.id)
+      );
+      pruneMissingRows(
+        database,
+        "users",
+        (workspace.users || []).map((item) => item.id)
+      );
+
       // 1. 同步 workspace_meta
-      const metaStmt = database.prepare("INSERT OR REPLACE INTO workspace_meta (key, value) VALUES (?, ?)");
+      const metaStmt = database.prepare(`
+        INSERT INTO workspace_meta (key, value, updated_at)
+        VALUES (?, ?, datetime('now'))
+        ON CONFLICT(key) DO UPDATE SET
+          value = excluded.value,
+          updated_at = excluded.updated_at
+      `);
       metaStmt.run("workspaceCode", workspace.workspaceCode);
       metaStmt.run("clinicName", workspace.meta?.clinicName || "");
       metaStmt.run("branchName", workspace.meta?.branchName || "");
@@ -66,8 +130,15 @@ function syncToDatabase(workspace) {
 
       // 2. 同步 users
       const userStmt = database.prepare(`
-        INSERT OR REPLACE INTO users (id, account, password, name, title, role)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO users (id, account, password, name, title, role, deleted_at)
+        VALUES (?, ?, ?, ?, ?, ?, NULL)
+        ON CONFLICT(id) DO UPDATE SET
+          account = excluded.account,
+          password = excluded.password,
+          name = excluded.name,
+          title = excluded.title,
+          role = excluded.role,
+          deleted_at = NULL
       `);
       for (const user of workspace.users || []) {
         userStmt.run(user.id, user.account, user.password, user.name, user.title || "", user.role);
@@ -75,12 +146,37 @@ function syncToDatabase(workspace) {
 
       // 3. 同步 customers
       const customerStmt = database.prepare(`
-        INSERT OR REPLACE INTO customers (
+        INSERT INTO customers (
           id, name, gender, age, phone, source, stage, status, risk_level,
           issue, goal, package_value, expected_renewal_value, last_visit,
           adherence, intent_score, operations_owner_id, therapist_id,
-          tags, summary, member_message, team_plan, ai, followups
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          tags, summary, member_message, team_plan, ai, followups, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          gender = excluded.gender,
+          age = excluded.age,
+          phone = excluded.phone,
+          source = excluded.source,
+          stage = excluded.stage,
+          status = excluded.status,
+          risk_level = excluded.risk_level,
+          issue = excluded.issue,
+          goal = excluded.goal,
+          package_value = excluded.package_value,
+          expected_renewal_value = excluded.expected_renewal_value,
+          last_visit = excluded.last_visit,
+          adherence = excluded.adherence,
+          intent_score = excluded.intent_score,
+          operations_owner_id = excluded.operations_owner_id,
+          therapist_id = excluded.therapist_id,
+          tags = excluded.tags,
+          summary = excluded.summary,
+          member_message = excluded.member_message,
+          team_plan = excluded.team_plan,
+          ai = excluded.ai,
+          followups = excluded.followups,
+          deleted_at = NULL
       `);
       for (const c of workspace.customers || []) {
         customerStmt.run(
@@ -100,8 +196,8 @@ function syncToDatabase(workspace) {
           c.lastVisit || "",
           c.adherence || "",
           c.intentScore || null,
-          c.operationsOwnerId || "",
-          c.therapistId || "",
+          nullableRef(c.operationsOwnerId),
+          nullableRef(c.therapistId),
           JSON.stringify(c.tags || []),
           c.summary || "",
           c.memberMessage || "",
@@ -113,22 +209,36 @@ function syncToDatabase(workspace) {
 
       // 4. 同步 tasks
       const taskStmt = database.prepare(`
-        INSERT OR REPLACE INTO tasks (
+        INSERT INTO tasks (
           id, customer_id, title, type, due_date, priority, status,
-          assigned_role, assigned_user_id, note, completed_at, next_step, reason
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          assigned_role, assigned_user_id, note, completed_at, next_step, reason, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        ON CONFLICT(id) DO UPDATE SET
+          customer_id = excluded.customer_id,
+          title = excluded.title,
+          type = excluded.type,
+          due_date = excluded.due_date,
+          priority = excluded.priority,
+          status = excluded.status,
+          assigned_role = excluded.assigned_role,
+          assigned_user_id = excluded.assigned_user_id,
+          note = excluded.note,
+          completed_at = excluded.completed_at,
+          next_step = excluded.next_step,
+          reason = excluded.reason,
+          deleted_at = NULL
       `);
       for (const t of workspace.tasks || []) {
         taskStmt.run(
           t.id,
-          t.customerId || "",
+          nullableRef(t.customerId),
           t.title,
           t.type || "",
           t.dueDate || "",
           t.priority || "",
           t.status,
           t.assignedRole || "",
-          t.assignedUserId || "",
+          nullableRef(t.assignedUserId),
           t.note || "",
           t.completedAt || "",
           t.nextStep || "",
@@ -138,11 +248,18 @@ function syncToDatabase(workspace) {
 
       // 5. 同步 activities
       const activityStmt = database.prepare(`
-        INSERT OR REPLACE INTO activities (id, date, type, customer_id, actor, content)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO activities (id, date, type, customer_id, actor, content, deleted_at)
+        VALUES (?, ?, ?, ?, ?, ?, NULL)
+        ON CONFLICT(id) DO UPDATE SET
+          date = excluded.date,
+          type = excluded.type,
+          customer_id = excluded.customer_id,
+          actor = excluded.actor,
+          content = excluded.content,
+          deleted_at = NULL
       `);
       for (const a of workspace.activities || []) {
-        activityStmt.run(a.id, a.date, a.type, a.customerId || "", a.actor || "", a.content || "");
+        activityStmt.run(a.id, a.date, a.type, nullableRef(a.customerId), a.actor || "", a.content || "");
       }
     });
   } catch (err) {
@@ -270,47 +387,47 @@ function writeSync(data) {
 }
 
 function load() {
-  // 如果启用 PRIMARY_READ，从 SQLite 读取
-  if (SQLITE_PRIMARY_READ) {
+  ensureDir(DATA_DIR);
+
+  // SQLite 优先：如果库里已有数据，直接作为事实来源，并刷新 JSON 镜像。
+  if (SQLITE_PRIMARY_READ || SQLITE_DUAL_WRITE) {
     try {
-      cache = loadFromDatabase();
-      // 如果数据库为空且非生产环境，生成并同步 seed 数据
-      if ((!cache.users || cache.users.length === 0) && process.env.NODE_ENV !== "production") {
-        log("info", "SQLite database is empty, seeding initial data (development mode)");
-        cache = require("../seed")();
-        // 同步到数据库
-        syncToDatabase(cache);
-        // 也写入 JSON 作为备份
+      const fromDb = loadFromDatabase();
+      if (hasWorkspaceData(fromDb)) {
+        cache = fromDb;
         writeSync(cache);
+        return cache;
       }
-      return cache;
     } catch (err) {
       log("error", `Failed to load from SQLite, falling back to JSON: ${err.message}`);
-      // 回退到 JSON
     }
   }
 
-  // 默认从 JSON 读取
-  ensureDir(DATA_DIR);
-  if (!fs.existsSync(DATA_FILE)) {
-    // 仅在非生产环境下才自动 seed
-    if (process.env.NODE_ENV !== "production") {
-      log("info", "workspace.json not found, seeding initial data (development mode)");
-      const seed = require("../seed")();
-      writeSync(seed);
-      cache = seed;
-      return cache;
-    } else {
-      // 生产环境下抛出错误，提示管理员运行 init-admin.js
-      log("error", "workspace.json not found in production mode. Please run init-admin.js first.");
-      throw new Error("workspace.json not found. Run init-admin.js to initialize.");
-    }
-  }
+  // SQLite 为空时，优先迁移既有 JSON；没有 JSON 时开发环境自动 seed。
   try {
-    cache = JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
+    const fromJson = readJsonWorkspace();
+    if (fromJson) {
+      cache = fromJson;
+      syncToDatabase(cache);
+      writeSync(cache);
+      return cache;
+    }
+
+    if (process.env.NODE_ENV !== "production") {
+      log("info", "Workspace storage is empty, seeding initial data (development mode)");
+      cache = seedWorkspace();
+      syncToDatabase(cache);
+      writeSync(cache);
+      return cache;
+    }
+
+    log("error", "Workspace storage is empty in production mode. Please run init-admin.js first.");
+    throw new Error("workspace storage is empty. Run init-admin.js to initialize.");
   } catch (err) {
-    log("error", `Failed to read workspace.json: ${err.message}`);
-    cache = require("../seed")();
+    if (process.env.NODE_ENV === "production") throw err;
+    log("error", `Failed to load JSON workspace, using seed data: ${err.message}`);
+    cache = seedWorkspace();
+    syncToDatabase(cache);
     writeSync(cache);
   }
   return cache;
@@ -325,17 +442,21 @@ function set(next) {
   cache = next;
   dirty = true;
 
-  // 双写到 SQLite（如果启用 DUAL_WRITE 或 PRIMARY_READ）
-  if (SQLITE_DUAL_WRITE || SQLITE_PRIMARY_READ) {
-    try {
-      syncToDatabase(next);
-    } catch (err) {
-      log("error", `SQLite write failed: ${err.message}`);
-      // 继续写 JSON，确保数据不丢失
-    }
+  try {
+    syncToDatabase(next);
+  } catch (err) {
+    log("error", `SQLite write failed: ${err.message}`);
+    // 继续写 JSON，确保数据不丢失
   }
 
   scheduleFlush();
+}
+
+function replaceFromDatabase() {
+  cache = loadFromDatabase();
+  dirty = true;
+  scheduleFlush();
+  return cache;
 }
 
 function scheduleFlush() {
@@ -442,4 +563,16 @@ function trimActivities() {
   }
 }
 
-module.exports = { load, get, set, flush: flushSync, snapshot, listSnapshots, restoreSnapshot, trimActivities };
+module.exports = {
+  load,
+  get,
+  set,
+  flush: flushSync,
+  snapshot,
+  listSnapshots,
+  restoreSnapshot,
+  trimActivities,
+  loadFromDatabase,
+  replaceFromDatabase,
+  syncToDatabase,
+};

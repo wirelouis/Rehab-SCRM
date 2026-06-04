@@ -54,6 +54,15 @@ function summary() {
   };
 }
 
+function refreshWorkspaceMirror() {
+  try {
+    return store.replaceFromDatabase();
+  } catch (err) {
+    log("warn", `Failed to refresh workspace mirror from SQLite: ${err.message}`);
+    return store.get();
+  }
+}
+
 function requireAuth(ctx) {
   const token = cookieToken(ctx.req) || bearerToken(ctx.req);
   const session = auth.getSession(token);
@@ -162,11 +171,11 @@ router.add("POST", "/auth/login", async (ctx) => {
     result: "success",
   });
 
-  const ws = store.get();
+  const ws = refreshWorkspaceMirror();
   sendJson(
     ctx.res,
     200,
-    { token, user: sanitizeUser(user), workspace: sanitizeWorkspace(ws), summary: summary() },
+    { user: sanitizeUser(user), workspace: sanitizeWorkspace(ws), summary: summary() },
     ctx.req
   );
 });
@@ -206,7 +215,7 @@ router.add("POST", "/auth/verify-password", async (ctx) => {
 router.add("GET", "/workspace", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
-  const ws = store.get();
+  const ws = refreshWorkspaceMirror();
   ctx.res.setHeader("X-Deprecated", "true");
   ctx.res.setHeader("X-Deprecated-Message", "Use granular APIs: GET /customers, GET /tasks, etc.");
   sendJson(ctx.res, 200, { workspace: sanitizeWorkspace(ws), summary: summary() }, ctx.req);
@@ -274,6 +283,8 @@ router.add("POST", "/workspace/sync", async (ctx) => {
   }
   store.set(next);
   store.trimActivities();
+  store.set(store.get());
+  const syncedWorkspace = refreshWorkspaceMirror();
   audit.record({
     userId: session.userId,
     action: "workspace.sync",
@@ -286,7 +297,7 @@ router.add("POST", "/workspace/sync", async (ctx) => {
     200,
     {
       ok: true,
-      workspace: sanitizeWorkspace(store.get()),
+      workspace: sanitizeWorkspace(syncedWorkspace),
       summary: summary(),
       syncedAt: new Date().toISOString(),
     },
@@ -307,6 +318,7 @@ router.add("POST", "/workspace/restore/:id", (ctx) => {
   if (!requirePermission(ctx, session, "sync.manage")) return;
   const data = store.restoreSnapshot(ctx.params.id);
   if (!data) return sendJson(ctx.res, 404, { error: "not_found", message: "快照不存在" }, ctx.req);
+  const restoredWorkspace = refreshWorkspaceMirror();
   audit.record({
     userId: session.userId,
     action: "workspace.restore",
@@ -314,10 +326,31 @@ router.add("POST", "/workspace/restore/:id", (ctx) => {
     ip: ctx.ip,
     userAgent: ctx.req.headers["user-agent"],
   });
-  sendJson(ctx.res, 200, { ok: true, workspace: sanitizeWorkspace(data), summary: summary() }, ctx.req);
+  sendJson(ctx.res, 200, { ok: true, workspace: sanitizeWorkspace(restoredWorkspace), summary: summary() }, ctx.req);
 });
 
 // ─── User Management ───
+router.add("GET", "/users", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  if (!requirePermission(ctx, session, "users.manage")) return;
+
+  const q = ctx.url.searchParams;
+  let list = userRepo.findAll(q.get("role") ? { role: q.get("role") } : {});
+  const search = (q.get("search") || "").toLowerCase();
+  if (search) {
+    list = list.filter(
+      (u) =>
+        u.account.toLowerCase().includes(search) ||
+        u.name.toLowerCase().includes(search) ||
+        (u.title || "").toLowerCase().includes(search)
+    );
+  }
+
+  const page = paginate(list.map(sanitizeUser), q.get("page"), q.get("pageSize"));
+  sendJson(ctx.res, 200, page, ctx.req);
+});
+
 router.add("POST", "/users", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
@@ -341,6 +374,7 @@ router.add("POST", "/users", async (ctx) => {
     title: body.title || "",
     role: body.role,
   });
+  refreshWorkspaceMirror();
 
   audit.record({
     userId: session.userId,
@@ -370,6 +404,7 @@ router.add("DELETE", "/users/:id", (ctx) => {
   }
 
   userRepo.softDelete(userId);
+  refreshWorkspaceMirror();
 
   audit.record({
     userId: session.userId,
@@ -414,6 +449,7 @@ router.add("POST", "/users/:id/change-password", async (ctx) => {
 
   // 修改密码
   userRepo.update(targetUserId, { password: bcrypt.hashSync(body.newPassword, 10) });
+  refreshWorkspaceMirror();
 
   // 撤销该用户的所有旧 session，强制重新登录
   const revokedCount = auth.revokeUserSessions(targetUserId);
@@ -456,7 +492,15 @@ router.add("GET", "/customers", (ctx) => {
   const search = (q.get("search") || "").toLowerCase();
   const stage = q.get("stage");
   const status = q.get("status");
-  if (search) list = list.filter((c) => c.name.toLowerCase().includes(search) || (c.phone || "").includes(search));
+  if (search) {
+    list = list.filter(
+      (c) =>
+        c.name.toLowerCase().includes(search) ||
+        (c.phone || "").includes(search) ||
+        (c.issue || "").toLowerCase().includes(search) ||
+        (c.tags || []).some((tag) => String(tag).toLowerCase().includes(search))
+    );
+  }
   if (stage) list = list.filter((c) => c.stage === stage);
   if (status) list = list.filter((c) => c.status === status);
   sendJson(ctx.res, 200, paginate(list, q.get("page"), q.get("pageSize")), ctx.req);
@@ -477,6 +521,7 @@ router.add("POST", "/customers", async (ctx) => {
     tags: body.tags || [],
     followups: body.followups || [],
   });
+  refreshWorkspaceMirror();
 
   audit.record({
     userId: session.userId,
@@ -536,6 +581,7 @@ router.add("POST", "/customers/:id/followups", async (ctx) => {
 
   const followups = [...(customer.followups || []), followup];
   const updated = customerRepo.update(ctx.params.id, { followups });
+  refreshWorkspaceMirror();
 
   audit.record({
     userId: session.userId,
@@ -564,8 +610,32 @@ router.add("GET", "/tasks", (ctx) => {
 
   const q = ctx.url.searchParams;
   const filter = q.get("filter");
+  const search = (q.get("search") || "").toLowerCase();
+  const status = q.get("status");
+  const customerId = q.get("customerId");
+  const assignedUserId = q.get("assignedUserId");
+  const priority = q.get("priority");
   const todayStr = today();
+  if (search) {
+    list = list.filter(
+      (t) =>
+        t.title.toLowerCase().includes(search) ||
+        (t.note || "").toLowerCase().includes(search) ||
+        (t.type || "").toLowerCase().includes(search)
+    );
+  }
+  if (status) list = list.filter((t) => t.status === status);
+  if (customerId) list = list.filter((t) => t.customerId === customerId);
+  if (assignedUserId) list = list.filter((t) => t.assignedUserId === assignedUserId);
+  if (priority) list = list.filter((t) => t.priority === priority);
   if (filter === "today") list = list.filter((t) => t.status === "open" && t.dueDate === todayStr);
+  else if (filter === "week")
+    list = list.filter((t) => {
+      const dueTime = new Date(`${t.dueDate}T00:00:00`).getTime();
+      const startTime = new Date(`${todayStr}T00:00:00`).getTime();
+      const diffDays = Math.floor((dueTime - startTime) / 86400000);
+      return t.status === "open" && diffDays >= 0 && diffDays <= 7;
+    });
   else if (filter === "overdue") list = list.filter((t) => t.status === "open" && t.dueDate < todayStr);
   else if (filter === "done") list = list.filter((t) => t.status === "done");
   else if (filter === "open") list = list.filter((t) => t.status === "open");
@@ -587,6 +657,7 @@ router.add("POST", "/tasks", async (ctx) => {
     completedAt: "",
     ...body,
   });
+  refreshWorkspaceMirror();
 
   audit.record({
     userId: session.userId,
@@ -619,6 +690,7 @@ router.add("POST", "/tasks/:id/complete", async (ctx) => {
     completedAt: new Date().toISOString(),
     note: body.note ? String(body.note).slice(0, 4000) : task.note,
   });
+  refreshWorkspaceMirror();
 
   audit.record({
     userId: session.userId,
@@ -688,6 +760,7 @@ router.add("PATCH", "/customers/:id", async (ctx) => {
   }
 
   const updated = customerRepo.update(ctx.params.id, body);
+  refreshWorkspaceMirror();
   audit.record({
     userId: session.userId,
     action: "customer.patch",
@@ -716,6 +789,7 @@ router.add("PATCH", "/tasks/:id", async (ctx) => {
   }
 
   const updated = taskRepo.update(ctx.params.id, body);
+  refreshWorkspaceMirror();
   audit.record({
     userId: session.userId,
     action: "task.patch",
@@ -743,6 +817,7 @@ router.add("DELETE", "/customers/:id", (ctx) => {
   }
 
   customerRepo.softDelete(ctx.params.id);
+  refreshWorkspaceMirror();
 
   audit.record({
     userId: session.userId,
@@ -771,6 +846,7 @@ router.add("DELETE", "/tasks/:id", (ctx) => {
   }
 
   taskRepo.softDelete(ctx.params.id);
+  refreshWorkspaceMirror();
 
   audit.record({
     userId: session.userId,
@@ -789,16 +865,15 @@ router.add("PATCH", "/workspace/meta", async (ctx) => {
   const err = validateMetaPatch(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
 
-  const db = require("./lib/db");
-  const updateStmt = db
-    .get()
+  const { getDb } = require("./lib/db");
+  const updateStmt = getDb()
     .prepare("INSERT OR REPLACE INTO workspace_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))");
 
   // 更新每个 meta 字段
   for (const [key, value] of Object.entries(body)) {
-    const metaKey = `meta_${key}`;
-    updateStmt.run(metaKey, String(value));
+    updateStmt.run(key, String(value));
   }
+  refreshWorkspaceMirror();
 
   audit.record({
     userId: session.userId,
@@ -817,9 +892,8 @@ router.add("PATCH", "/workspace/ai", async (ctx) => {
   const err = validateAiPatch(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
 
-  const db = require("./lib/db");
-  const updateStmt = db
-    .get()
+  const { getDb } = require("./lib/db");
+  const updateStmt = getDb()
     .prepare("INSERT OR REPLACE INTO workspace_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))");
 
   // 加密 API Key
@@ -828,13 +902,14 @@ router.add("PATCH", "/workspace/ai", async (ctx) => {
   }
 
   // 更新每个 AI 配置字段
-  if (body.enabled !== undefined) updateStmt.run("ai_enabled", body.enabled ? "true" : "false");
+  if (body.enabled !== undefined) updateStmt.run("ai_enabled", body.enabled ? "1" : "0");
   if (body.provider !== undefined) updateStmt.run("ai_provider", body.provider);
   if (body.baseUrl !== undefined) updateStmt.run("ai_baseUrl", body.baseUrl);
   if (body.model !== undefined) updateStmt.run("ai_model", body.model);
   if (body.apiKey !== undefined) updateStmt.run("ai_apiKey", body.apiKey);
   if (body.temperature !== undefined) updateStmt.run("ai_temperature", String(body.temperature));
   if (body.lastCheckedAt !== undefined) updateStmt.run("ai_lastCheckedAt", body.lastCheckedAt);
+  refreshWorkspaceMirror();
 
   audit.record({
     userId: session.userId,
@@ -851,6 +926,39 @@ router.add("PATCH", "/workspace/ai", async (ctx) => {
   sendJson(ctx.res, 200, { ok: true, ai: responseBody }, ctx.req);
 });
 
+router.add("PATCH", "/workspace/permissions", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  if (!requirePermission(ctx, session, "permissions.manage")) return;
+  const body = await readJson(ctx.req);
+  const permissions = body && body.permissions ? body.permissions : body;
+  if (!permissions || typeof permissions !== "object" || Array.isArray(permissions)) {
+    return sendJson(ctx.res, 400, { error: "bad_request", message: "permissions 必须是对象" }, ctx.req);
+  }
+  for (const [role, list] of Object.entries(permissions)) {
+    if (!["owner", "operations", "therapist"].includes(role) || !Array.isArray(list)) {
+      return sendJson(ctx.res, 400, { error: "bad_request", message: "permissions 格式错误" }, ctx.req);
+    }
+    if (!list.every((item) => typeof item === "string")) {
+      return sendJson(ctx.res, 400, { error: "bad_request", message: "permissions 只能包含字符串" }, ctx.req);
+    }
+  }
+
+  const { getDb } = require("./lib/db");
+  getDb()
+    .prepare("INSERT OR REPLACE INTO workspace_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))")
+    .run("permissions", JSON.stringify(permissions));
+  refreshWorkspaceMirror();
+
+  audit.record({
+    userId: session.userId,
+    action: "workspace.permissions.patch",
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
+  sendJson(ctx.res, 200, { ok: true, permissions }, ctx.req);
+});
+
 // ─── AI proxy (key stays server-side) ───
 function getAiConfig() {
   const { getDb } = require("./lib/db");
@@ -863,7 +971,7 @@ function getAiConfig() {
     config[key] = row.value;
   }
   // 转换类型
-  if (config.enabled !== undefined) config.enabled = config.enabled === "true";
+  if (config.enabled !== undefined) config.enabled = config.enabled === "true" || config.enabled === "1";
   if (config.temperature !== undefined) config.temperature = parseFloat(config.temperature);
   return config;
 }
@@ -958,7 +1066,7 @@ async function boot() {
   migrations.runMigrations();
   log("info", "Database initialized and migrations applied");
 
-  // 2. 加载 JSON workspace
+  // 2. 加载 workspace。SQLite 是主数据源；JSON 只作为镜像/导入导出兼容。
   store.load();
   const ws = store.get();
 
@@ -970,10 +1078,9 @@ async function boot() {
     log("info", "Migrated plaintext passwords to bcrypt hashes");
   }
 
-  // 4. 确保初始数据同步到 SQLite（用于测试和首次启动）
-  // 使用 store.set() 触发 syncToDatabase()
-  store.set(ws);
-  log("info", "Initial data synced to SQLite");
+  // 4. 启动时把当前 SQLite 快照刷新到 JSON 镜像，保证 legacy /workspace 一致。
+  refreshWorkspaceMirror();
+  log("info", "Workspace loaded from SQLite and JSON mirror refreshed");
 
   const server = http.createServer((req, res) => {
     router.handle(req, res);

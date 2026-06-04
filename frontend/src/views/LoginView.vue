@@ -26,26 +26,13 @@ const form = reactive({
 const submitting = ref(false);
 const error = ref("");
 
-const enableDemoLogin = import.meta.env.VITE_ENABLE_DEMO_LOGIN === "true";
-
-const quickAccounts = [
-  { label: "门店老板", account: "boss", password: "boss123456" },
-  { label: "运营主管", account: "ops", password: "ops123456" },
-  { label: "治疗师", account: "therapist", password: "therapist123" },
-];
-
-function pick(account: string, password: string) {
-  form.account = account;
-  form.password = password;
-}
-
 async function submit() {
   submitting.value = true;
   error.value = "";
   try {
     workspace.setSyncBase(form.apiBase, form.workspaceCode);
     const result = await authApi.login(form.account, form.password, form.workspaceCode);
-    auth.setSession(result.user, result.token);
+    auth.setSession(result.user);
     await workspace.pullFromBackend();
     const target = (route.query.redirect as string) || "/dashboard";
     router.push(target);
@@ -140,22 +127,6 @@ async function submit() {
           {{ submitting ? "登录中..." : "登录" }}
         </Button>
       </form>
-
-      <div v-if="enableDemoLogin" class="mt-8 space-y-3">
-        <p class="text-xs font-medium uppercase tracking-wider text-muted-foreground">快速登录（开发种子账号）</p>
-        <div class="grid gap-2">
-          <button
-            v-for="acc in quickAccounts"
-            :key="acc.account"
-            type="button"
-            class="flex items-center justify-between rounded-xl border border-border bg-background px-4 py-3 text-left text-sm transition-all hover:bg-muted hover:border-muted-foreground/20 active:scale-98"
-            @click="pick(acc.account, acc.password)"
-          >
-            <span class="font-medium">{{ acc.label }}</span>
-            <span class="text-xs text-muted-foreground">{{ acc.account }} / {{ acc.password }}</span>
-          </button>
-        </div>
-      </div>
     </Card>
   </div>
 </template>

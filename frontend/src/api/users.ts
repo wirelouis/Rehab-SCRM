@@ -1,4 +1,5 @@
 import { request } from "./client";
+import type { PaginatedResponse } from "./workspace";
 
 export interface User {
   id: string;
@@ -18,6 +19,15 @@ export interface CreateUserRequest {
 
 export interface ChangePasswordRequest {
   newPassword: string;
+}
+
+export function listUsers(params: { page?: number; pageSize?: number; search?: string; role?: string } = {}) {
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "" && value !== "all") q.set(key, String(value));
+  }
+  const suffix = q.toString() ? `?${q.toString()}` : "";
+  return request<PaginatedResponse<User>>(`/users${suffix}`);
 }
 
 export function createUser(data: CreateUserRequest) {

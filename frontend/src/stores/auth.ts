@@ -1,8 +1,10 @@
 import { defineStore } from "pinia";
 import { ref, computed, watch } from "vue";
 import type { Role } from "@/lib/seeds";
+import * as authApi from "@/api/auth";
 
 const AUTH_KEY = "rehab_scrm_auth_v1";
+type SessionStatus = "idle" | "checking" | "authenticated" | "anonymous";
 
 export interface SessionUser {
   id: string;
@@ -14,19 +16,21 @@ export interface SessionUser {
 
 export const useAuthStore = defineStore("auth", () => {
   const user = ref<SessionUser | null>(null);
-  const token = ref<string>(""); // Keep for backward compatibility, but unused
+  const status = ref<SessionStatus>("idle");
+  let sessionCheck: Promise<boolean> | null = null;
 
-  const isAuthenticated = computed(() => Boolean(user.value));
+  const isChecking = computed(() => status.value === "checking");
+  const isAuthenticated = computed(() => Boolean(user.value) && status.value === "authenticated");
   const role = computed<Role | null>(() => user.value?.role ?? null);
 
-  function setSession(nextUser: SessionUser | null, nextToken: string) {
+  function setSession(nextUser: SessionUser | null) {
     user.value = nextUser;
-    token.value = nextToken; // Store token for backward compatibility
+    status.value = nextUser ? "authenticated" : "anonymous";
   }
 
   function clear() {
     user.value = null;
-    token.value = "";
+    status.value = "anonymous";
   }
 
   function hydrate() {
@@ -36,11 +40,35 @@ export const useAuthStore = defineStore("auth", () => {
       const parsed = JSON.parse(cached);
       if (parsed && parsed.user) {
         user.value = parsed.user;
-        // Token no longer stored in localStorage - now in HttpOnly cookie
       }
     } catch {
       /* ignore */
     }
+  }
+
+  async function verifySession() {
+    if (sessionCheck) return sessionCheck;
+    status.value = "checking";
+    sessionCheck = authApi
+      .session()
+      .then((result) => {
+        setSession(result.user);
+        return true;
+      })
+      .catch(() => {
+        clear();
+        return false;
+      })
+      .finally(() => {
+        sessionCheck = null;
+      });
+    return sessionCheck;
+  }
+
+  async function ensureSession() {
+    hydrate();
+    if (status.value === "authenticated") return true;
+    return verifySession();
   }
 
   watch(
@@ -60,5 +88,5 @@ export const useAuthStore = defineStore("auth", () => {
     { deep: true }
   );
 
-  return { user, token, role, isAuthenticated, setSession, clear, hydrate };
+  return { user, status, role, isChecking, isAuthenticated, setSession, clear, hydrate, verifySession, ensureSession };
 });

@@ -4,7 +4,7 @@ import { UserPlus, Trash2, Key } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { useUIStore } from "@/stores/ui";
-import { createUser, deleteUser, changePassword, type User, type CreateUserRequest } from "@/api/users";
+import { listUsers, createUser, deleteUser, changePassword, type User, type CreateUserRequest } from "@/api/users";
 import { roleMeta } from "@/lib/seeds";
 import Card from "@/components/ui/Card.vue";
 import Button from "@/components/ui/Button.vue";
@@ -47,8 +47,16 @@ const changingPassword = ref(false);
 async function loadUsers() {
   loading.value = true;
   try {
-    // 从 workspace 获取用户列表
+    if (workspace.sync.backendConnected) {
+      const result = await listUsers({ page: 1, pageSize: 100 });
+      users.value = result.items;
+      workspace.data.users = result.items;
+    } else {
+      users.value = workspace.data.users || [];
+    }
+  } catch (err) {
     users.value = workspace.data.users || [];
+    ui.flash(err instanceof Error ? err.message : "用户列表加载失败", "danger");
   } finally {
     loading.value = false;
   }
@@ -66,8 +74,7 @@ async function handleCreate() {
     ui.flash("用户创建成功", "success");
     showCreateDialog.value = false;
     createForm.value = { account: "", password: "", name: "", title: "", role: "therapist" };
-    await workspace.pullFromBackend(); // 重新拉取 workspace 数据
-    loadUsers();
+    await loadUsers();
   } catch (err) {
     ui.flash(err instanceof Error ? err.message : "创建失败", "danger");
   } finally {
@@ -93,8 +100,7 @@ async function handleDelete() {
     ui.flash("用户已删除", "success");
     showDeleteDialog.value = false;
     deletingUser.value = null;
-    await workspace.pullFromBackend();
-    loadUsers();
+    await loadUsers();
   } catch (err) {
     ui.flash(err instanceof Error ? err.message : "删除失败", "danger");
   } finally {

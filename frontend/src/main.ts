@@ -4,22 +4,43 @@ import App from "./App.vue";
 import { router } from "./router";
 import { i18n } from "./locales";
 import { useUIStore } from "./stores/ui";
+import { useAuthStore } from "./stores/auth";
+import { useWorkspaceStore } from "./stores/workspace";
 import { registerPwa } from "./pwa";
 import { permission } from "./directives/permission";
 import "./styles/globals.css";
 
-const app = createApp(App);
-app.use(createPinia());
-app.use(router);
-app.use(i18n);
-app.directive("permission", permission);
+async function bootstrap() {
+  const app = createApp(App);
+  const pinia = createPinia();
+  app.use(pinia);
 
-const ui = useUIStore();
-ui.bootstrapTheme();
+  const workspace = useWorkspaceStore();
+  workspace.load();
 
-app.mount("#app");
+  const auth = useAuthStore();
+  auth.hydrate();
+  const hasSession = await auth.verifySession();
+  if (hasSession) {
+    try {
+      await workspace.pullFromBackend();
+    } catch {
+      workspace.data.sync.backendConnected = false;
+    }
+  }
 
-registerPwa({
-  onUpdate: () => ui.flash("发现新版本，刷新页面即可启用", "info"),
-  onOffline: () => ui.flash("已具备离线使用能力", "success"),
-});
+  const ui = useUIStore();
+  ui.bootstrapTheme();
+
+  app.use(router);
+  app.use(i18n);
+  app.directive("permission", permission);
+  app.mount("#app");
+
+  registerPwa({
+    onUpdate: () => ui.flash("发现新版本，刷新页面即可启用", "info"),
+    onOffline: () => ui.flash("已具备离线使用能力", "success"),
+  });
+}
+
+void bootstrap();

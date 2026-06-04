@@ -3,8 +3,8 @@ const fs = require("fs");
 const path = require("path");
 const { log } = require("./logger");
 
-const DATA_DIR = path.join(__dirname, "..", "data");
-const DB_FILE = path.join(DATA_DIR, "workspace.db");
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "..", "data");
+const DB_FILE = process.env.DB_FILE || path.join(DATA_DIR, "workspace.db");
 const SCHEMA_FILE = path.join(__dirname, "schema.sql");
 
 let db = null;

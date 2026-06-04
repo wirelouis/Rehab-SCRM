@@ -1,7 +1,6 @@
 import { request } from "./client";
 
 export interface LoginResponse {
-  token: string;
   user: {
     id: string;
     account: string;

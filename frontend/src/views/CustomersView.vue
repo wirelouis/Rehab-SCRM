@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, ref, reactive } from "vue";
+import { computed, ref, reactive, watch } from "vue";
 import { useRouter } from "vue-router";
 import { Search, Plus } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -30,6 +30,7 @@ const stageFilter = ref<string>("all");
 const statusFilter = ref<string>("all");
 
 const filtered = computed(() => {
+  if (workspace.sync.backendConnected) return workspace.customers;
   const q = search.value.trim().toLowerCase();
   return workspace.customers.filter((c) => {
     if (stageFilter.value !== "all" && c.stage !== stageFilter.value) return false;
@@ -43,6 +44,27 @@ const filtered = computed(() => {
     );
   });
 });
+
+async function loadRemoteCustomers() {
+  if (!workspace.sync.backendConnected) return;
+  try {
+    await workspace.loadCustomersFromBackend({
+      search: search.value.trim(),
+      stage: stageFilter.value,
+      status: statusFilter.value,
+    });
+  } catch {
+    ui.flash("客户列表加载失败", "danger");
+  }
+}
+
+watch(
+  [search, stageFilter, statusFilter, () => workspace.sync.backendConnected],
+  () => {
+    void loadRemoteCustomers();
+  },
+  { immediate: true }
+);
 
 const stageSelectOptions = computed(() => [
   { value: "all", label: "全部阶段" },
@@ -95,7 +117,7 @@ function openNew() {
   drawerOpen.value = true;
 }
 
-function submitNew() {
+async function submitNew() {
   if (!form.name.trim()) {
     ui.flash("请填写客户姓名", "danger");
     return;
@@ -104,7 +126,7 @@ function submitNew() {
     .split(/[,，\s]+/)
     .map((t) => t.trim())
     .filter(Boolean);
-  workspace.addCustomer({
+  await workspace.addCustomer({
     name: form.name.trim(),
     gender: form.gender,
     age: Number(form.age) || 0,
@@ -127,6 +149,7 @@ function submitNew() {
     memberMessage: "",
     teamPlan: "",
   });
+  await loadRemoteCustomers();
   drawerOpen.value = false;
   ui.flash("客户已创建", "success");
 }

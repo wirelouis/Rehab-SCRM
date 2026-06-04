@@ -4,7 +4,7 @@ import { RotateCcw, Plug, Download, Upload, AlertTriangle } from "lucide-vue-nex
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useUIStore } from "@/stores/ui";
 import { usePermissions } from "@/composables/usePermissions";
-import { permissionCatalog, roleMeta, defaultRolePermissions, type Role } from "@/lib/seeds";
+import { permissionCatalog, roleMeta, type Role } from "@/lib/seeds";
 import { formatDateTime, today } from "@/composables/useDates";
 import { testConnection } from "@/api/ai";
 import Card from "@/components/ui/Card.vue";
@@ -30,33 +30,37 @@ function toggle(permId: string) {
   workspace.toggleRolePermission(selectedRole.value, permId);
 }
 function resetRole() {
-  // Get all permission IDs from the catalog
-  const allPermIds = permissionCatalog.flatMap((group) => group.items.map((item) => item.id));
-
-  // First, disable all permissions immediately for this role
-  const currentPerms = workspace.permissions[selectedRole.value] || [];
-  currentPerms.forEach((permId: string) => {
-    workspace.toggleRolePermission(selectedRole.value, permId);
-  });
-
-  // Then, re-enable them with staggered delays for cascade effect
-  const defaultPerms = defaultRolePermissions[selectedRole.value];
-  defaultPerms.forEach((permId: string, index: number) => {
-    setTimeout(() => {
-      if (!workspace.roleHasPermission(selectedRole.value, permId)) {
-        workspace.toggleRolePermission(selectedRole.value, permId);
-      }
-    }, 30 * index);
-  });
-
+  workspace.resetRolePermissions(selectedRole.value);
   ui.flash(`已恢复${roleMeta[selectedRole.value].label}默认权限`, "success");
 }
 
 // --- AI
 const aiTesting = ref(false);
+const aiSaving = ref(false);
+const metaSaving = ref(false);
+
+async function saveAi() {
+  aiSaving.value = true;
+  try {
+    const ok = await workspace.saveAiToBackend();
+    ui.flash(ok ? "AI 配置已保存" : "后端未连接", ok ? "success" : "danger");
+    return ok;
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "AI 配置保存失败", "danger");
+    return false;
+  } finally {
+    aiSaving.value = false;
+  }
+}
+
 async function testAi() {
   aiTesting.value = true;
   try {
+    const saved = await workspace.saveAiToBackend();
+    if (!saved) {
+      ui.flash("后端未连接，无法测试 AI", "danger");
+      return;
+    }
     const result = await testConnection({
       enabled: workspace.data.ai.enabled,
       baseUrl: workspace.data.ai.baseUrl,
@@ -68,6 +72,18 @@ async function testAi() {
     if (result.ok) workspace.markAiChecked();
   } finally {
     aiTesting.value = false;
+  }
+}
+
+async function saveMeta() {
+  metaSaving.value = true;
+  try {
+    const ok = await workspace.saveMetaToBackend();
+    ui.flash(ok ? "门店信息已保存" : "后端未连接", ok ? "success" : "danger");
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "门店信息保存失败", "danger");
+  } finally {
+    metaSaving.value = false;
   }
 }
 
@@ -247,6 +263,9 @@ function resetData() {
             <span class="text-xs text-muted-foreground"
               >最近检测：{{ formatDateTime(workspace.data.ai.lastCheckedAt) }}</span
             >
+            <Button variant="outline" size="sm" :disabled="aiSaving || !canManageAi" @click="saveAi">
+              {{ aiSaving ? "保存中..." : "保存配置" }}
+            </Button>
             <Button variant="brand" size="sm" :disabled="aiTesting || !canManageAi" @click="testAi">
               <Plug class="h-3.5 w-3.5" /> {{ aiTesting ? "检测中..." : "测试连接" }}
             </Button>
@@ -300,6 +319,9 @@ function resetData() {
         </div>
       </div>
       <div class="mt-4 flex flex-wrap gap-2">
+        <Button variant="outline" size="sm" :disabled="metaSaving" @click="saveMeta">
+          {{ metaSaving ? "保存中..." : "保存门店信息" }}
+        </Button>
         <Button variant="outline" size="sm" :disabled="syncBusy === 'pull'" @click="pull">
           {{ syncBusy === "pull" ? "拉取中..." : "从后端拉取" }}
         </Button>
