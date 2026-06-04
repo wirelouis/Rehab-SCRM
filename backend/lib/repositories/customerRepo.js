@@ -1,0 +1,249 @@
+const { getDb } = require("../db");
+
+/**
+ * Customer Repository
+ * Handles all database operations for customers with soft delete support
+ */
+
+function create(data) {
+  const db = getDb();
+  const stmt = db.prepare(`
+    INSERT INTO customers (
+      id, name, gender, age, phone, source, stage, status, risk_level,
+      issue, goal, package_value, expected_renewal_value, last_visit,
+      adherence, intent_score, operations_owner_id, therapist_id,
+      tags, summary, member_message, team_plan, ai, followups
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  stmt.run(
+    data.id,
+    data.name,
+    data.gender || "",
+    data.age || null,
+    data.phone || "",
+    data.source || "",
+    data.stage,
+    data.status,
+    data.riskLevel || null,
+    data.issue || "",
+    data.goal || "",
+    data.packageValue || null,
+    data.expectedRenewalValue || null,
+    data.lastVisit || "",
+    data.adherence || "",
+    data.intentScore || null,
+    data.operationsOwnerId || "",
+    data.therapistId || "",
+    JSON.stringify(data.tags || []),
+    data.summary || "",
+    data.memberMessage || "",
+    data.teamPlan || "",
+    JSON.stringify(data.ai || {}),
+    JSON.stringify(data.followups || [])
+  );
+
+  return findById(data.id);
+}
+
+function findById(id, opts = {}) {
+  const db = getDb();
+  let sql = "SELECT * FROM customers WHERE id = ?";
+  if (!opts.includeDeleted) {
+    sql += " AND deleted_at IS NULL";
+  }
+  const row = db.prepare(sql).get(id);
+  return row ? mapRow(row) : null;
+}
+
+function findAll(filters = {}) {
+  const db = getDb();
+  const conditions = ["deleted_at IS NULL"];
+  const params = [];
+
+  if (filters.stage) {
+    conditions.push("stage = ?");
+    params.push(filters.stage);
+  }
+  if (filters.status) {
+    conditions.push("status = ?");
+    params.push(filters.status);
+  }
+  if (filters.therapistId) {
+    conditions.push("therapist_id = ?");
+    params.push(filters.therapistId);
+  }
+  if (filters.riskLevel) {
+    conditions.push("risk_level >= ?");
+    params.push(filters.riskLevel);
+  }
+  if (filters.search) {
+    conditions.push("(name LIKE ? OR phone LIKE ?)");
+    const searchPattern = `%${filters.search}%`;
+    params.push(searchPattern, searchPattern);
+  }
+
+  const sql = `SELECT * FROM customers WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC`;
+  const rows = db.prepare(sql).all(...params);
+  return rows.map(mapRow);
+}
+
+function update(id, data) {
+  const db = getDb();
+  const fields = [];
+  const params = [];
+
+  const allowedFields = [
+    "name",
+    "gender",
+    "age",
+    "phone",
+    "source",
+    "stage",
+    "status",
+    "riskLevel",
+    "issue",
+    "goal",
+    "packageValue",
+    "expectedRenewalValue",
+    "lastVisit",
+    "adherence",
+    "intentScore",
+    "operationsOwnerId",
+    "therapistId",
+    "tags",
+    "summary",
+    "memberMessage",
+    "teamPlan",
+    "ai",
+    "followups",
+  ];
+
+  const fieldMap = {
+    riskLevel: "risk_level",
+    packageValue: "package_value",
+    expectedRenewalValue: "expected_renewal_value",
+    lastVisit: "last_visit",
+    intentScore: "intent_score",
+    operationsOwnerId: "operations_owner_id",
+    therapistId: "therapist_id",
+    memberMessage: "member_message",
+    teamPlan: "team_plan",
+  };
+
+  for (const key of Object.keys(data)) {
+    if (!allowedFields.includes(key)) continue;
+    const dbField = fieldMap[key] || key;
+    fields.push(`${dbField} = ?`);
+
+    // Handle JSON fields
+    if (["tags", "ai", "followups"].includes(key)) {
+      params.push(JSON.stringify(data[key]));
+    } else {
+      params.push(data[key]);
+    }
+  }
+
+  if (fields.length === 0) return findById(id);
+
+  params.push(id);
+  const sql = `UPDATE customers SET ${fields.join(", ")} WHERE id = ? AND deleted_at IS NULL`;
+  db.prepare(sql).run(...params);
+
+  return findById(id);
+}
+
+function softDelete(id) {
+  const db = getDb();
+  db.prepare('UPDATE customers SET deleted_at = datetime("now") WHERE id = ?').run(id);
+}
+
+function restore(id) {
+  const db = getDb();
+  db.prepare("UPDATE customers SET deleted_at = NULL WHERE id = ?").run(id);
+}
+
+function hardDelete(id) {
+  const db = getDb();
+  db.prepare("DELETE FROM customers WHERE id = ?").run(id);
+}
+
+function findByTherapist(therapistId) {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT * FROM customers WHERE therapist_id = ? AND deleted_at IS NULL ORDER BY created_at DESC")
+    .all(therapistId);
+  return rows.map(mapRow);
+}
+
+function findByStage(stage) {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT * FROM customers WHERE stage = ? AND deleted_at IS NULL ORDER BY created_at DESC")
+    .all(stage);
+  return rows.map(mapRow);
+}
+
+function findByStatus(status) {
+  const db = getDb();
+  const rows = db
+    .prepare("SELECT * FROM customers WHERE status = ? AND deleted_at IS NULL ORDER BY created_at DESC")
+    .all(status);
+  return rows.map(mapRow);
+}
+
+function search(query) {
+  const db = getDb();
+  const pattern = `%${query}%`;
+  const rows = db
+    .prepare("SELECT * FROM customers WHERE (name LIKE ? OR phone LIKE ?) AND deleted_at IS NULL ORDER BY name")
+    .all(pattern, pattern);
+  return rows.map(mapRow);
+}
+
+// Map database row to application object (camelCase + JSON parsing)
+function mapRow(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    gender: row.gender || "",
+    age: row.age || null,
+    phone: row.phone || "",
+    source: row.source || "",
+    stage: row.stage,
+    status: row.status,
+    riskLevel: row.risk_level || null,
+    issue: row.issue || "",
+    goal: row.goal || "",
+    packageValue: row.package_value || null,
+    expectedRenewalValue: row.expected_renewal_value || null,
+    lastVisit: row.last_visit || "",
+    adherence: row.adherence || "",
+    intentScore: row.intent_score || null,
+    operationsOwnerId: row.operations_owner_id || "",
+    therapistId: row.therapist_id || "",
+    tags: row.tags ? JSON.parse(row.tags) : [],
+    summary: row.summary || "",
+    memberMessage: row.member_message || "",
+    teamPlan: row.team_plan || "",
+    ai: row.ai ? JSON.parse(row.ai) : {},
+    followups: row.followups ? JSON.parse(row.followups) : [],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    deletedAt: row.deleted_at || null,
+  };
+}
+
+module.exports = {
+  create,
+  findById,
+  findAll,
+  update,
+  softDelete,
+  restore,
+  hardDelete,
+  findByTherapist,
+  findByStage,
+  findByStatus,
+  search,
+};

@@ -1,6 +1,13 @@
 -- Rehab-SCRM SQLite Schema
 -- 混合模式：关系主表 + JSON 嵌套字段
 
+-- 数据库迁移表
+CREATE TABLE IF NOT EXISTS migrations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT UNIQUE NOT NULL,
+  applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- 用户表
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -10,7 +17,8 @@ CREATE TABLE IF NOT EXISTS users (
   title TEXT,
   role TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now')),
-  updated_at TEXT DEFAULT (datetime('now'))
+  updated_at TEXT DEFAULT (datetime('now')),
+  deleted_at TEXT
 );
 
 -- 客户表（混合模式：关系 + JSON）
@@ -46,6 +54,7 @@ CREATE TABLE IF NOT EXISTS customers (
 
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now')),
+  deleted_at TEXT,
 
   FOREIGN KEY (operations_owner_id) REFERENCES users(id),
   FOREIGN KEY (therapist_id) REFERENCES users(id)
@@ -69,6 +78,7 @@ CREATE TABLE IF NOT EXISTS tasks (
 
   created_at TEXT DEFAULT (datetime('now')),
   updated_at TEXT DEFAULT (datetime('now')),
+  deleted_at TEXT,
 
   FOREIGN KEY (customer_id) REFERENCES customers(id),
   FOREIGN KEY (assigned_user_id) REFERENCES users(id)
@@ -83,7 +93,8 @@ CREATE TABLE IF NOT EXISTS activities (
   actor TEXT,
   content TEXT,
 
-  created_at TEXT DEFAULT (datetime('now'))
+  created_at TEXT DEFAULT (datetime('now')),
+  deleted_at TEXT
 );
 
 -- 工作空间配置表（KV 存储）
@@ -125,3 +136,25 @@ CREATE INDEX IF NOT EXISTS idx_tasks_assigned_user ON tasks(assigned_user_id);
 CREATE INDEX IF NOT EXISTS idx_activities_date ON activities(date);
 CREATE INDEX IF NOT EXISTS idx_activities_type ON activities(type);
 CREATE INDEX IF NOT EXISTS idx_activities_customer ON activities(customer_id);
+
+-- 触发器：自动更新 updated_at
+CREATE TRIGGER IF NOT EXISTS update_users_timestamp
+AFTER UPDATE ON users
+FOR EACH ROW
+BEGIN
+  UPDATE users SET updated_at = datetime('now') WHERE id = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS update_customers_timestamp
+AFTER UPDATE ON customers
+FOR EACH ROW
+BEGIN
+  UPDATE customers SET updated_at = datetime('now') WHERE id = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS update_tasks_timestamp
+AFTER UPDATE ON tasks
+FOR EACH ROW
+BEGIN
+  UPDATE tasks SET updated_at = datetime('now') WHERE id = NEW.id;
+END;
