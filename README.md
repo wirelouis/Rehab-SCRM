@@ -106,23 +106,23 @@ backend/data/workspace.json
 
 常用后端变量：
 
-| 变量 | 说明 |
-| --- | --- |
-| `NODE_ENV` | 生产环境设置为 `production` |
-| `PORT` | 后端端口，默认 `3030` |
-| `HOST` | 监听地址，Docker 中通常设为 `0.0.0.0` |
-| `DATA_DIR` | 数据目录 |
-| `DB_FILE` | SQLite 文件路径 |
-| `SESSION_TTL_HOURS` | 会话有效期小时数 |
-| `CORS_ORIGINS` | 允许跨域来源，逗号分隔 |
-| `ENCRYPTION_KEY` | AI API Key 加密主密钥 |
+| 变量                | 说明                                  |
+| ------------------- | ------------------------------------- |
+| `NODE_ENV`          | 生产环境设置为 `production`           |
+| `PORT`              | 后端端口，默认 `3030`                 |
+| `HOST`              | 监听地址，Docker 中通常设为 `0.0.0.0` |
+| `DATA_DIR`          | 数据目录                              |
+| `DB_FILE`           | SQLite 文件路径                       |
+| `SESSION_TTL_HOURS` | 会话有效期小时数                      |
+| `CORS_ORIGINS`      | 允许跨域来源，逗号分隔                |
+| `ENCRYPTION_KEY`    | AI API Key 加密主密钥                 |
 
 常用前端变量：
 
-| 变量 | 说明 |
-| --- | --- |
+| 变量            | 说明                      |
+| --------------- | ------------------------- |
 | `VITE_API_BASE` | API 前缀，本地默认 `/api` |
-| `VITE_APP_NAME` | 应用名称 |
+| `VITE_APP_NAME` | 应用名称                  |
 
 ## 安全约定
 

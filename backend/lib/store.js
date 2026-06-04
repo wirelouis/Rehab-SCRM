@@ -42,11 +42,11 @@ function ensureDir(dir) {
 function hasWorkspaceData(workspace) {
   return Boolean(
     workspace &&
-      (workspace.workspaceCode ||
-        (workspace.users || []).length ||
-        (workspace.customers || []).length ||
-        (workspace.tasks || []).length ||
-        (workspace.activities || []).length)
+    (workspace.workspaceCode ||
+      (workspace.users || []).length ||
+      (workspace.customers || []).length ||
+      (workspace.tasks || []).length ||
+      (workspace.activities || []).length)
   );
 }
 

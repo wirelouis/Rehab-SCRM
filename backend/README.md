@@ -62,16 +62,16 @@ SQLite 是主数据源，JSON 是镜像和导入导出兼容用途。`backend/da
 
 可通过环境变量覆盖：
 
-| 变量 | 说明 |
-| --- | --- |
-| `DATA_DIR` | 数据目录 |
-| `DB_FILE` | SQLite 文件路径 |
-| `PORT` | 服务端口 |
-| `HOST` | 监听地址 |
-| `NODE_ENV` | 运行环境 |
-| `SESSION_TTL_HOURS` | 会话有效期 |
-| `CORS_ORIGINS` | 允许跨域来源 |
-| `ENCRYPTION_KEY` | AI API Key 加密主密钥 |
+| 变量                | 说明                  |
+| ------------------- | --------------------- |
+| `DATA_DIR`          | 数据目录              |
+| `DB_FILE`           | SQLite 文件路径       |
+| `PORT`              | 服务端口              |
+| `HOST`              | 监听地址              |
+| `NODE_ENV`          | 运行环境              |
+| `SESSION_TTL_HOURS` | 会话有效期            |
+| `CORS_ORIGINS`      | 允许跨域来源          |
+| `ENCRYPTION_KEY`    | AI API Key 加密主密钥 |
 
 ## 测试
 

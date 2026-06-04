@@ -172,12 +172,7 @@ router.add("POST", "/auth/login", async (ctx) => {
   });
 
   const ws = refreshWorkspaceMirror();
-  sendJson(
-    ctx.res,
-    200,
-    { user: sanitizeUser(user), workspace: sanitizeWorkspace(ws), summary: summary() },
-    ctx.req
-  );
+  sendJson(ctx.res, 200, { user: sanitizeUser(user), workspace: sanitizeWorkspace(ws), summary: summary() }, ctx.req);
 });
 
 router.add("GET", "/auth/session", (ctx) => {
@@ -866,8 +861,9 @@ router.add("PATCH", "/workspace/meta", async (ctx) => {
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
 
   const { getDb } = require("./lib/db");
-  const updateStmt = getDb()
-    .prepare("INSERT OR REPLACE INTO workspace_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))");
+  const updateStmt = getDb().prepare(
+    "INSERT OR REPLACE INTO workspace_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))"
+  );
 
   // 更新每个 meta 字段
   for (const [key, value] of Object.entries(body)) {
@@ -893,8 +889,9 @@ router.add("PATCH", "/workspace/ai", async (ctx) => {
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
 
   const { getDb } = require("./lib/db");
-  const updateStmt = getDb()
-    .prepare("INSERT OR REPLACE INTO workspace_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))");
+  const updateStmt = getDb().prepare(
+    "INSERT OR REPLACE INTO workspace_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))"
+  );
 
   // 加密 API Key
   if (body.apiKey && !enc.isEncrypted(body.apiKey)) {

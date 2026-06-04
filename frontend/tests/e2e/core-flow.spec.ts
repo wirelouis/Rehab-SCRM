@@ -186,7 +186,11 @@ async function mockBackend(page: Page) {
     });
   });
   await page.route(/.*\/customers\/([^/]+)\/followups$/, async (route) => {
-    const customerId = route.request().url().match(/\/customers\/([^/]+)\/followups$/)?.[1] || "";
+    const customerId =
+      route
+        .request()
+        .url()
+        .match(/\/customers\/([^/]+)\/followups$/)?.[1] || "";
     const customer = workspaceState.customers.find((item) => item.id === customerId);
     if (!customer) {
       return route.fulfill({
@@ -222,7 +226,11 @@ async function mockBackend(page: Page) {
     })
   );
   await page.route(/.*\/tasks\/([^/]+)\/complete$/, (route) => {
-    const taskId = route.request().url().match(/\/tasks\/([^/]+)\/complete$/)?.[1] || "";
+    const taskId =
+      route
+        .request()
+        .url()
+        .match(/\/tasks\/([^/]+)\/complete$/)?.[1] || "";
     const index = workspaceState.tasks.findIndex((task) => task.id === taskId);
     if (index < 0) {
       return route.fulfill({
@@ -238,7 +246,7 @@ async function mockBackend(page: Page) {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({ ok: true, task }),
-    })
+    });
   });
 }
 

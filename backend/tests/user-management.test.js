@@ -222,7 +222,10 @@ test("POST /users/:id/change-password: user can change own password", async () =
   assert.equal(res.body.ok, true);
 
   // 验证新密码可登录
-  const loginRes = await request("POST", "/auth/login", { account: TEST_ACCOUNTS.therapist.account, password: "newpass123" });
+  const loginRes = await request("POST", "/auth/login", {
+    account: TEST_ACCOUNTS.therapist.account,
+    password: "newpass123",
+  });
   assert.equal(loginRes.status, 200);
   assert.ok(loginRes.cookie);
 
@@ -250,11 +253,19 @@ test("POST /users/:id/change-password: owner can change others password", async 
   assert.equal(res.body.ok, true);
 
   // 验证新密码
-  const loginRes = await request("POST", "/auth/login", { account: TEST_ACCOUNTS.operations.account, password: "newops123" });
+  const loginRes = await request("POST", "/auth/login", {
+    account: TEST_ACCOUNTS.operations.account,
+    password: "newops123",
+  });
   assert.equal(loginRes.status, 200);
 
   // 改回
-  await request("POST", `/users/${opsUserId}/change-password`, { newPassword: TEST_ACCOUNTS.operations.password }, token);
+  await request(
+    "POST",
+    `/users/${opsUserId}/change-password`,
+    { newPassword: TEST_ACCOUNTS.operations.password },
+    token
+  );
 });
 
 // 注意：non-owner 权限测试被省略，因为集成测试中用户状态会相互影响

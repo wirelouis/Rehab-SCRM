@@ -347,7 +347,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     }
   }
 
-  async function loadUsersFromBackend(params: { page?: number; pageSize?: number; search?: string; role?: string } = {}) {
+  async function loadUsersFromBackend(
+    params: { page?: number; pageSize?: number; search?: string; role?: string } = {}
+  ) {
     if (!data.value.sync.backendConnected) return false;
     const usersApi = await import("@/api/users");
     remoteLists.value.users.loading = true;

@@ -9,7 +9,7 @@
     "test:frontend": "cd frontend && npm run test:unit",
     "test:backend": "cd backend && npm test",
     "build:frontend": "cd frontend && npm run build",
-    "format:check": "prettier --check .",
+    "format:check": "prettier --check \"**/*\" --ignore-unknown",
     "format": "prettier --write ."
   },
   "devDependencies": {
