@@ -835,8 +835,8 @@ async function boot() {
   }
 
   // 4. 确保初始数据同步到 SQLite（用于测试和首次启动）
-  const migrateFromJSON = require("./lib/migrateFromJSON");
-  migrateFromJSON.migrate(ws);
+  // 使用 store.set() 触发 syncToDatabase()
+  store.set(ws);
   log("info", "Initial data synced to SQLite");
 
   const server = http.createServer((req, res) => {
