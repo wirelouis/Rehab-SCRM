@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed, ref, reactive, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useDebounceFn } from "@vueuse/core";
 import { ChevronLeft, ChevronRight, Search, Plus } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useUIStore } from "@/stores/ui";
@@ -34,6 +35,7 @@ const stageFilter = ref<string>("all");
 const statusFilter = ref<string>("all");
 const page = ref(1);
 const pageSize = 20;
+let suppressNextPageLoad = false;
 
 const localFiltered = computed(() => {
   const q = search.value.trim().toLowerCase();
@@ -83,12 +85,36 @@ async function loadRemoteCustomers() {
   }
 }
 
-watch([search, stageFilter, statusFilter], () => {
+const debouncedLoadRemoteCustomers = useDebounceFn(loadRemoteCustomers, 300);
+
+function resetPageForRemoteLoad() {
+  if (page.value === 1) return false;
+  suppressNextPageLoad = true;
   page.value = 1;
+  return true;
+}
+
+watch(search, () => {
+  resetPageForRemoteLoad();
+  void debouncedLoadRemoteCustomers();
+});
+
+watch([stageFilter, statusFilter], () => {
+  resetPageForRemoteLoad();
   void loadRemoteCustomers();
 });
 
-watch([page, () => workspace.sync.backendConnected], () => void loadRemoteCustomers(), { immediate: true });
+watch(
+  [page, () => workspace.sync.backendConnected],
+  () => {
+    if (suppressNextPageLoad) {
+      suppressNextPageLoad = false;
+      return;
+    }
+    void loadRemoteCustomers();
+  },
+  { immediate: true }
+);
 
 const stageSelectOptions = computed(() => [
   { value: "all", label: "全部阶段" },
@@ -100,8 +126,12 @@ const statusSelectOptions = computed(() => [
 ]);
 
 const monthStart = computed(() => today().slice(0, 7));
-const newThisMonth = computed(
-  () => workspace.customers.filter((c) => (c.lastVisit || "").startsWith(monthStart.value)).length
+const newThisMonth = computed(() =>
+  workspace.sync.backendConnected
+    ? workspace.customerOverview.recentTrend
+        .filter((bucket) => bucket.date.startsWith(monthStart.value))
+        .reduce((sum, bucket) => sum + bucket.value, 0)
+    : workspace.customers.filter((c) => (c.lastVisit || "").startsWith(monthStart.value)).length
 );
 const operationsOptions = computed(() => [
   { value: "", label: "暂不指定" },
@@ -262,11 +292,11 @@ onMounted(() => {
         </div>
         <div>
           <div class="text-xs text-muted-foreground">高风险客户</div>
-          <div class="mt-1 font-medium">{{ workspace.highRiskCustomers.length }} 位需要明确处理动作</div>
+          <div class="mt-1 font-medium">{{ workspace.customerOverview.highRiskCount }} 位需要明确处理动作</div>
         </div>
         <div>
           <div class="text-xs text-muted-foreground">可能续费客户</div>
-          <div class="mt-1 font-medium">{{ workspace.renewalCustomers.length }} 位适合主动沟通</div>
+          <div class="mt-1 font-medium">{{ workspace.customerOverview.renewalCount }} 位适合主动沟通</div>
         </div>
         <div>
           <div class="text-xs text-muted-foreground">本月有到访记录</div>

@@ -58,7 +58,7 @@
    - ✅ GET /activities → 原生 SQL 查询
    - ✅ PATCH /workspace/meta → 直接操作数据库
    - ✅ PATCH /workspace/ai → 直接操作数据库
-   - ✅ GET /health → summary() 使用数据库查询
+   - ✅ GET /live、GET /ready、GET /health → readiness 使用数据库查询，legacy health 不返回数据摘要
 
    **辅助函数重构:**
    - ✅ requirePermission() → 使用 userRepo + getPermissions()

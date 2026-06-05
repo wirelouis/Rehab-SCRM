@@ -11,8 +11,12 @@
     "build:frontend": "cd frontend && npm run build",
     "check:prod-env": "node scripts/check-production-env.js",
     "doctor:prod": "node scripts/doctor-production.js",
+    "prepare:prod": "node scripts/prepare-production-dirs.js",
     "backup:prod": "node scripts/backup-production.js",
     "restore:prod": "node scripts/restore-production.js",
+    "smoke:prod": "node scripts/smoke-production.js",
+    "deploy:prod": "node scripts/deploy-production.js",
+    "status:prod": "node scripts/status-production.js",
     "format:check": "prettier --check \"**/*\" --ignore-unknown",
     "format": "prettier --write ."
   },

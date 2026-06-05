@@ -1,16 +1,8 @@
-# Caddyfile - 生产用 HTTPS 反向代理
-# SITE_DOMAIN 和 ACME_EMAIL 来自项目根目录 .env，由 docker-compose.prod.yml 注入。
-# 正式上线只需要修改 .env，不需要直接改这个文件。
+# Caddyfile - 外置 Caddy 反向代理示例
+# docker-compose.yml 不会挂载这个文件。需要 Caddy 管理 HTTPS 时，
+# 可把下面配置复制到服务器现有 Caddy 配置里，并把域名改成真实值。
 
-{
-	email {$ACME_EMAIL}
-	admin off
-	servers {
-		protocols h1 h2 h3
-	}
-}
-
-{$SITE_DOMAIN} {
+scrm.your-clinic.com {
 	encode zstd gzip
 
 	header {
@@ -22,16 +14,5 @@
 		-Server
 	}
 
-	# 浏览器访问 /api 时转发到后端服务。
-	handle_path /api/* {
-		reverse_proxy backend:3030
-	}
-
-	# 其余页面交给前端 nginx。
-	reverse_proxy frontend:80
-}
-
-# 80 端口只负责跳转到 HTTPS。
-:80 {
-	redir https://{host}{uri} permanent
+	reverse_proxy 127.0.0.1:18080
 }

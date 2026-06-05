@@ -31,11 +31,41 @@ function list(value) {
 }
 
 function isPlaceholder(value) {
-  return /your-domain\.com|replace-with/i.test(value || "");
+  return /your-domain\.com|your-clinic\.com|replace-with/i.test(value || "");
 }
 
 function fail(message) {
   failures.push(message);
+}
+
+function parseOrigin(name, value) {
+  const raw = (value || "").trim();
+  if (!raw) {
+    fail(`${name} 必须填写完整访问地址，例如 https://scrm.your-clinic.com。`);
+    return "";
+  }
+  if (isPlaceholder(raw)) {
+    fail(`${name} 仍是示例占位值，请改成真实访问地址。`);
+    return "";
+  }
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    fail(`${name} 必须是完整访问地址，例如 https://scrm.your-clinic.com 或 http://localhost:18080。`);
+    return "";
+  }
+  if (!["http:", "https:"].includes(url.protocol)) {
+    fail(`${name} 只支持 http 或 https。`);
+  }
+  if (url.pathname !== "/" || url.search || url.hash) {
+    fail(`${name} 只填写 origin，不要带路径、查询参数或 #。`);
+  }
+  return url.origin;
+}
+
+function isLocalOrigin(origin) {
+  return /localhost|127\.0\.0\.1|\[::1\]/i.test(origin);
 }
 
 const failures = [];
@@ -50,22 +80,36 @@ if (!fs.existsSync(envPath)) {
     fail("NODE_ENV 必须为 production。");
   }
 
-  const siteDomain = (env.SITE_DOMAIN || "").trim();
-  if (!siteDomain) {
-    fail("SITE_DOMAIN 必须填写正式访问域名，例如 scrm.your-clinic.com。");
-  } else {
-    if (isPlaceholder(siteDomain)) fail("SITE_DOMAIN 仍是示例占位值，请改成你的真实域名。");
-    if (/^https?:\/\//i.test(siteDomain)) fail("SITE_DOMAIN 只填写域名，不要带 https:// 或 http://。");
-    if (siteDomain.includes("/")) fail("SITE_DOMAIN 不能包含路径或斜杠，只填写域名本身。");
-    if (/localhost|127\.0\.0\.1|\[::1\]/i.test(siteDomain)) fail("SITE_DOMAIN 不能使用本地地址。");
+  const publicOrigin = parseOrigin("PUBLIC_ORIGIN", env.PUBLIC_ORIGIN);
+  if (publicOrigin) {
+    const publicUrl = new URL(publicOrigin);
+    if (publicUrl.protocol !== "https:" && !isLocalOrigin(publicOrigin)) {
+      warnings.push(`正式生产建议 PUBLIC_ORIGIN 使用 HTTPS；当前是 ${publicOrigin}。`);
+    }
   }
 
-  const acmeEmail = (env.ACME_EMAIL || "").trim();
-  if (!acmeEmail) {
-    fail("ACME_EMAIL 必须填写证书通知邮箱。");
-  } else {
-    if (isPlaceholder(acmeEmail)) fail("ACME_EMAIL 仍是示例占位值，请改成真实邮箱。");
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(acmeEmail)) fail("ACME_EMAIL 格式不像有效邮箱。");
+  const appHostPort = Number(env.APP_HOST_PORT || 18080);
+  if (!Number.isInteger(appHostPort) || appHostPort <= 0 || appHostPort > 65535) {
+    fail("APP_HOST_PORT 必须是 1 到 65535 之间的端口号。");
+  }
+  const appUid = Number(env.APP_UID || 1000);
+  const appGid = Number(env.APP_GID || 1000);
+  if (!Number.isInteger(appUid) || appUid <= 0) fail("APP_UID 必须是大于 0 的整数，不能使用 root。");
+  if (!Number.isInteger(appGid) || appGid <= 0) fail("APP_GID 必须是大于 0 的整数，不能使用 root。");
+  const appBindAddress = (env.APP_BIND_ADDRESS || "127.0.0.1").trim();
+  if (!/^(127\.0\.0\.1|0\.0\.0\.0|localhost|\[::1\]|::1)$/.test(appBindAddress)) {
+    warnings.push(`APP_BIND_ADDRESS 通常使用 127.0.0.1；当前是 ${appBindAddress}，请确认这是有意配置。`);
+  }
+  if (appBindAddress === "0.0.0.0") {
+    if ((env.ALLOW_DIRECT_PUBLIC_BIND || "0").trim() !== "1") {
+      fail("APP_BIND_ADDRESS=0.0.0.0 会暴露应用高端口；如确需临时直连，请同时设置 ALLOW_DIRECT_PUBLIC_BIND=1。");
+    } else {
+      warnings.push("APP_BIND_ADDRESS=0.0.0.0 会把应用高端口暴露到公网或局域网，请确认防火墙策略。");
+    }
+  }
+
+  if ((env.DATA_DIR || "").trim() || (env.DB_FILE || "").trim()) {
+    fail("Docker 生产部署不要设置 DATA_DIR 或 DB_FILE；compose 已把 ./data/workspace 挂载到容器 /app/data。");
   }
 
   if (!/^[0-9a-fA-F]{64}$/.test(env.ENCRYPTION_KEY || "")) {
@@ -74,23 +118,37 @@ if (!fs.existsSync(envPath)) {
 
   const origins = list(env.CORS_ORIGINS);
   if (origins.length === 0) {
-    fail("CORS_ORIGINS 必须填写真实生产域名。");
+    fail("CORS_ORIGINS 必须填写浏览器访问地址，通常与 PUBLIC_ORIGIN 一致。");
   }
+  const normalizedOrigins = [];
   for (const origin of origins) {
-    if (isPlaceholder(origin)) fail("CORS_ORIGINS 仍包含示例占位域名。");
-    if (/localhost|127\.0\.0\.1|\[::1\]/i.test(origin)) fail(`生产 CORS_ORIGINS 不能包含本地地址：${origin}`);
-    if (!/^https:\/\//i.test(origin)) warnings.push(`建议生产 CORS_ORIGINS 使用 HTTPS：${origin}`);
-  }
-  if (siteDomain && !isPlaceholder(siteDomain)) {
-    const expectedOrigin = `https://${siteDomain}`;
-    if (!origins.includes(expectedOrigin)) {
-      fail(`CORS_ORIGINS 必须包含正式访问地址：${expectedOrigin}`);
+    const normalized = parseOrigin("CORS_ORIGINS", origin);
+    if (!normalized) continue;
+    normalizedOrigins.push(normalized);
+    if (!/^https:\/\//i.test(normalized) && !isLocalOrigin(normalized)) {
+      warnings.push(`正式生产建议 CORS_ORIGINS 使用 HTTPS：${normalized}`);
     }
+  }
+  if (publicOrigin && !normalizedOrigins.includes(publicOrigin)) {
+    fail(`CORS_ORIGINS 必须包含 PUBLIC_ORIGIN：${publicOrigin}`);
   }
 
   const ttl = Number(env.SESSION_TTL_HOURS || 24);
   if (!Number.isFinite(ttl) || ttl <= 0) {
     fail("SESSION_TTL_HOURS 必须是大于 0 的数字。");
+  }
+
+  const backupRetentionDays = Number(env.BACKUP_RETENTION_DAYS || 7);
+  if (!Number.isFinite(backupRetentionDays) || backupRetentionDays <= 0) {
+    fail("BACKUP_RETENTION_DAYS 必须是大于 0 的数字。");
+  }
+  const backupIntervalSeconds = Number(env.BACKUP_INTERVAL_SECONDS || 86400);
+  if (!Number.isFinite(backupIntervalSeconds) || backupIntervalSeconds <= 0) {
+    fail("BACKUP_INTERVAL_SECONDS 必须是大于 0 的数字。");
+  }
+  const backupMaxAgeHours = Number(env.BACKUP_MAX_AGE_HOURS || 48);
+  if (!Number.isFinite(backupMaxAgeHours) || backupMaxAgeHours <= 0) {
+    fail("BACKUP_MAX_AGE_HOURS 必须是大于 0 的数字。");
   }
 
   if ((env.VITE_ENABLE_DEMO_LOGIN || "").toLowerCase() === "true") {

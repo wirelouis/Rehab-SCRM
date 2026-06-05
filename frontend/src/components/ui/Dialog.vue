@@ -10,6 +10,7 @@ const props = withDefaults(
     closeOnEscape?: boolean;
   }>(),
   {
+    title: "",
     closeOnOutside: true,
     closeOnEscape: true,
   }

@@ -13,6 +13,52 @@ export interface PaginatedResponse<T> {
   pageSize: number;
 }
 
+export interface WorkspaceOverview {
+  customers: {
+    total: number;
+    highRiskCount: number;
+    renewalCount: number;
+    focusCount: number;
+    followupDueCount: number;
+    treatmentDueCount: number;
+    staleFollowupCount: number;
+    metrics: {
+      count: number;
+      avgIntent: number;
+      highRiskPct: number;
+      avgStage: number;
+    };
+    stageDistribution: Record<string, number>;
+    recentTrend: { date: string; label: string; value: number }[];
+    focus: {
+      highRisk: Customer[];
+      renewal: Customer[];
+      followupDue: Customer[];
+      treatmentDue: Customer[];
+      staleFollowup: Customer[];
+      operations: Customer[];
+      therapistTreatments: Customer[];
+    };
+  };
+  tasks: {
+    openCount: number;
+    doneCount: number;
+    todayOpenCount: number;
+    weekOpenCount: number;
+    overdueOpenCount: number;
+    today: Task[];
+    overdue: Task[];
+    upcoming: Task[];
+    completionByUser: {
+      userId: string;
+      name: string;
+      done: number;
+      total: number;
+      rate: number;
+    }[];
+  };
+}
+
 // ─── LEGACY: Full workspace sync ───
 export async function getWorkspace(): Promise<WorkspaceData> {
   const result = await request<WorkspaceEnvelope>("/workspace");
@@ -50,6 +96,10 @@ export async function getPermissions() {
 export async function getOnboarding() {
   const result = await request<{ onboarding: WorkspaceData["onboarding"] }>("/workspace/onboarding");
   return result.onboarding;
+}
+
+export function getOverview() {
+  return request<WorkspaceOverview>("/workspace/overview");
 }
 
 export function patchAi(ai: Partial<WorkspaceData["ai"]>) {
@@ -173,6 +223,19 @@ export function listTasks(params: TaskListParams = {}) {
       filter: params.filter,
       search: params.search,
       status: params.status,
+      customerId: params.customerId,
+      type: params.type,
+      assignedRole: params.assignedRole,
+      assignedUserId: params.assignedUserId,
+      priority: params.priority,
+    })}`
+  );
+}
+
+export function countTasks(params: Omit<TaskListParams, "page" | "pageSize" | "filter" | "status"> = {}) {
+  return request<Record<"today" | "week" | "overdue" | "all" | "done", number>>(
+    `/tasks/counts${query({
+      search: params.search,
       customerId: params.customerId,
       type: params.type,
       assignedRole: params.assignedRole,

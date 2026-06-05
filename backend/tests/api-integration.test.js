@@ -14,7 +14,7 @@ let aiPort;
 let dataDir;
 let lastAiRequest;
 
-function request(method, urlPath, { cookie, body } = {}) {
+function request(method, urlPath, { cookie, body, rawBody, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request(
       {
@@ -25,6 +25,7 @@ function request(method, urlPath, { cookie, body } = {}) {
         headers: {
           "Content-Type": "application/json",
           ...(cookie ? { Cookie: cookie } : {}),
+          ...headers,
         },
       },
       (res) => {
@@ -41,7 +42,8 @@ function request(method, urlPath, { cookie, body } = {}) {
       }
     );
     req.on("error", reject);
-    if (body !== undefined) req.write(JSON.stringify(body));
+    if (rawBody !== undefined) req.write(rawBody);
+    else if (body !== undefined) req.write(JSON.stringify(body));
     req.end();
   });
 }
@@ -60,7 +62,7 @@ async function waitForReady() {
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
     try {
-      const res = await request("GET", "/health");
+      const res = await request("GET", "/ready");
       if (res.status === 200) return;
     } catch {
       /* still booting */
@@ -68,6 +70,18 @@ async function waitForReady() {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error("backend never became ready");
+}
+
+function addDays(dateString, amount) {
+  const date = new Date(`${dateString}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + amount);
+  return date.toISOString().slice(0, 10);
+}
+
+function localToday() {
+  const date = new Date();
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 function stopProcess(proc) {
@@ -130,11 +144,55 @@ test.after(async () => {
   }
 });
 
+test("health endpoints separate liveness, readiness, and legacy health payload", async () => {
+  const live = await request("GET", "/live");
+  assert.equal(live.status, 200);
+  assert.equal(live.body.ok, true);
+  assert.equal(live.body.service, "rehab-scrm-backend");
+
+  const ready = await request("GET", "/ready");
+  assert.equal(ready.status, 200);
+  assert.equal(ready.body.ok, true);
+  assert.deepEqual(ready.body.checks, {
+    database: true,
+    initialized: true,
+    encryptionKey: true,
+  });
+
+  const health = await request("GET", "/health");
+  assert.equal(health.status, 200);
+  assert.equal(health.body.ok, true);
+  assert.equal(Object.hasOwn(health.body, "workspaceCode"), false);
+  assert.equal(Object.hasOwn(health.body, "summary"), false);
+  assert.equal(Object.hasOwn(health.body, "checks"), false);
+});
+
 test("cookie session refreshes via GET /auth/session", async () => {
   const cookie = await login();
   const session = await request("GET", "/auth/session", { cookie });
   assert.equal(session.status, 200);
   assert.equal(session.body.user.account, TEST_ACCOUNTS.owner.account);
+});
+
+test("auth cookie Secure flag follows x-forwarded-proto only", async () => {
+  const httpIp = await request("POST", "/auth/login", {
+    headers: { Host: "203.0.113.10:18080" },
+    body: { account: TEST_ACCOUNTS.owner.account, password: TEST_ACCOUNTS.owner.password },
+  });
+  assert.equal(httpIp.status, 200);
+  assert.ok(httpIp.cookie);
+  assert.doesNotMatch(httpIp.cookie, /;\s*Secure/i);
+
+  const httpsForwarded = await request("POST", "/auth/login", {
+    headers: {
+      Host: "scrm.example.com",
+      "X-Forwarded-Proto": "https",
+    },
+    body: { account: TEST_ACCOUNTS.owner.account, password: TEST_ACCOUNTS.owner.password },
+  });
+  assert.equal(httpsForwarded.status, 200);
+  assert.ok(httpsForwarded.cookie);
+  assert.match(httpsForwarded.cookie, /;\s*Secure/i);
 });
 
 test("created user is visible from GET /users", async () => {
@@ -379,6 +437,277 @@ test("onboarding permission review can be confirmed and is invalidated after per
   const onboarding = await request("GET", "/workspace/onboarding", { cookie });
   assert.equal(onboarding.status, 200);
   assert.equal(onboarding.body.onboarding.permissionsReviewedAt, "");
+});
+
+test("invalid JSON and oversized payload return client error status codes", async () => {
+  const invalid = await request("POST", "/auth/login", { rawBody: '{"account":' });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.body.error, "bad_json");
+
+  const oversized = await request("POST", "/auth/login", {
+    rawBody: JSON.stringify({
+      account: "too-large",
+      password: "too-large",
+      padding: "x".repeat(6 * 1024 * 1024),
+    }),
+  });
+  assert.equal(oversized.status, 413);
+  assert.equal(oversized.body.error, "payload_too_large");
+});
+
+test("deleted records disappear from granular lists, legacy workspace, and workspace mirror", async () => {
+  const cookie = await login();
+  const suffix = Date.now().toString(36);
+
+  const user = await request("POST", "/users", {
+    cookie,
+    body: {
+      account: `delete-user-${suffix}`,
+      password: "password123",
+      name: `Delete User ${suffix}`,
+      title: "Delete Target",
+      role: "operations",
+    },
+  });
+  assert.equal(user.status, 201);
+
+  const customer = await request("POST", "/customers", {
+    cookie,
+    body: {
+      name: `Delete Customer ${suffix}`,
+      stage: "初诊建档",
+      status: "待跟进",
+      riskLevel: 2,
+      operationsOwnerId: TEST_ACCOUNTS.owner.id,
+      therapistId: "",
+    },
+  });
+  assert.equal(customer.status, 201);
+
+  const task = await request("POST", "/tasks", {
+    cookie,
+    body: {
+      customerId: customer.body.customer.id,
+      title: `Delete Task ${suffix}`,
+      type: "客户跟进",
+      dueDate: localToday(),
+      priority: "medium",
+      status: "open",
+      assignedRole: "operations",
+      assignedUserId: TEST_ACCOUNTS.owner.id,
+      note: "",
+    },
+  });
+  assert.equal(task.status, 201);
+
+  assert.equal((await request("DELETE", `/users/${user.body.user.id}`, { cookie })).status, 200);
+  assert.equal((await request("DELETE", `/tasks/${task.body.task.id}`, { cookie })).status, 200);
+  assert.equal((await request("DELETE", `/customers/${customer.body.customer.id}`, { cookie })).status, 200);
+
+  const users = await request("GET", `/users?search=${encodeURIComponent(`delete-user-${suffix}`)}`, { cookie });
+  assert.equal(users.status, 200);
+  assert.equal(users.body.total, 0);
+
+  const customers = await request("GET", `/customers?search=${encodeURIComponent(`Delete Customer ${suffix}`)}`, {
+    cookie,
+  });
+  assert.equal(customers.status, 200);
+  assert.equal(customers.body.total, 0);
+
+  const tasks = await request("GET", `/tasks?search=${encodeURIComponent(`Delete Task ${suffix}`)}`, { cookie });
+  assert.equal(tasks.status, 200);
+  assert.equal(tasks.body.total, 0);
+
+  const workspace = await request("GET", "/workspace", { cookie });
+  assert.equal(workspace.status, 200);
+  assert.equal(
+    workspace.body.workspace.users.some((item) => item.id === user.body.user.id),
+    false
+  );
+  assert.equal(
+    workspace.body.workspace.customers.some((item) => item.id === customer.body.customer.id),
+    false
+  );
+  assert.equal(
+    workspace.body.workspace.tasks.some((item) => item.id === task.body.task.id),
+    false
+  );
+
+  const mirror = JSON.parse(fs.readFileSync(path.join(dataDir, "workspace.json"), "utf-8"));
+  assert.equal(
+    mirror.users.some((item) => item.id === user.body.user.id),
+    false
+  );
+  assert.equal(
+    mirror.customers.some((item) => item.id === customer.body.customer.id),
+    false
+  );
+  assert.equal(
+    mirror.tasks.some((item) => item.id === task.body.task.id),
+    false
+  );
+});
+
+test("SQL-backed list pagination preserves totals and filters", async () => {
+  const cookie = await login();
+  const suffix = Date.now().toString(36);
+
+  for (let index = 1; index <= 3; index += 1) {
+    const user = await request("POST", "/users", {
+      cookie,
+      body: {
+        account: `page-user-${suffix}-${index}`,
+        password: "password123",
+        name: `Page User ${suffix} ${index}`,
+        title: "Pagination",
+        role: index === 3 ? "therapist" : "operations",
+      },
+    });
+    assert.equal(user.status, 201);
+  }
+
+  const customers = [];
+  for (let index = 1; index <= 3; index += 1) {
+    const customer = await request("POST", "/customers", {
+      cookie,
+      body: {
+        name: `Page Customer ${suffix} ${index}`,
+        stage: index === 3 ? "改善期" : "初诊建档",
+        status: "待跟进",
+        riskLevel: index,
+        operationsOwnerId: TEST_ACCOUNTS.owner.id,
+        therapistId: "",
+      },
+    });
+    assert.equal(customer.status, 201);
+    customers.push(customer.body.customer);
+  }
+
+  for (let index = 1; index <= 3; index += 1) {
+    const task = await request("POST", "/tasks", {
+      cookie,
+      body: {
+        customerId: customers[index - 1].id,
+        title: `Page Task ${suffix} ${index}`,
+        type: index === 3 ? "风险处理" : "客户跟进",
+        dueDate: addDays(localToday(), index),
+        priority: "medium",
+        status: index === 3 ? "done" : "open",
+        assignedRole: "operations",
+        assignedUserId: TEST_ACCOUNTS.owner.id,
+        note: "pagination",
+      },
+    });
+    assert.equal(task.status, 201);
+  }
+
+  const users = await request("GET", `/users?search=page-user-${suffix}&page=2&pageSize=2`, { cookie });
+  assert.equal(users.status, 200);
+  assert.equal(users.body.total, 3);
+  assert.equal(users.body.page, 2);
+  assert.equal(users.body.pageSize, 2);
+  assert.equal(users.body.items.length, 1);
+
+  const customerPage = await request(
+    "GET",
+    `/customers?search=${encodeURIComponent(`Page Customer ${suffix}`)}&stage=${encodeURIComponent(
+      "初诊建档"
+    )}&page=1&pageSize=1`,
+    { cookie }
+  );
+  assert.equal(customerPage.status, 200);
+  assert.equal(customerPage.body.total, 2);
+  assert.equal(customerPage.body.page, 1);
+  assert.equal(customerPage.body.pageSize, 1);
+  assert.equal(customerPage.body.items.length, 1);
+
+  const taskPage = await request(
+    "GET",
+    `/tasks?search=${encodeURIComponent(`Page Task ${suffix}`)}&type=${encodeURIComponent(
+      "客户跟进"
+    )}&filter=open&page=2&pageSize=1`,
+    { cookie }
+  );
+  assert.equal(taskPage.status, 200);
+  assert.equal(taskPage.body.total, 2);
+  assert.equal(taskPage.body.page, 2);
+  assert.equal(taskPage.body.pageSize, 1);
+  assert.equal(taskPage.body.items.length, 1);
+});
+
+test("workspace overview and task counts aggregate beyond first page", async () => {
+  const cookie = await login();
+  const todayStr = localToday();
+  const suffix = Date.now().toString(36);
+
+  const customer = await request("POST", "/customers", {
+    cookie,
+    body: {
+      name: `Overview Customer ${suffix}`,
+      stage: "续费沟通",
+      status: "待续费",
+      riskLevel: 5,
+      nextFollowupDate: todayStr,
+      nextTreatmentDate: addDays(todayStr, 1),
+      renewalIntent: "高意向",
+      lastVisit: addDays(todayStr, -15),
+      intentScore: 90,
+      operationsOwnerId: TEST_ACCOUNTS.owner.id,
+      therapistId: "",
+    },
+  });
+  assert.equal(customer.status, 201);
+
+  const todayTask = await request("POST", "/tasks", {
+    cookie,
+    body: {
+      customerId: customer.body.customer.id,
+      title: `Overview Today ${suffix}`,
+      type: "客户跟进",
+      dueDate: todayStr,
+      priority: "high",
+      status: "open",
+      assignedRole: "operations",
+      assignedUserId: TEST_ACCOUNTS.owner.id,
+      note: "",
+    },
+  });
+  assert.equal(todayTask.status, 201);
+
+  const doneTask = await request("POST", "/tasks", {
+    cookie,
+    body: {
+      customerId: customer.body.customer.id,
+      title: `Overview Done ${suffix}`,
+      type: "客户跟进",
+      dueDate: todayStr,
+      priority: "medium",
+      status: "done",
+      assignedRole: "operations",
+      assignedUserId: TEST_ACCOUNTS.owner.id,
+      note: "",
+    },
+  });
+  assert.equal(doneTask.status, 201);
+
+  const overview = await request("GET", "/workspace/overview", { cookie });
+  assert.equal(overview.status, 200);
+  assert.ok(overview.body.customers.total >= 1);
+  assert.ok(overview.body.customers.highRiskCount >= 1);
+  assert.ok(overview.body.customers.renewalCount >= 1);
+  assert.ok(overview.body.customers.focusCount >= 1);
+  assert.ok(overview.body.customers.stageDistribution["续费沟通"] >= 1);
+  assert.ok(overview.body.customers.focus.highRisk.some((item) => item.id === customer.body.customer.id));
+  assert.ok(overview.body.tasks.todayOpenCount >= 1);
+  assert.ok(overview.body.tasks.doneCount >= 1);
+  assert.ok(overview.body.tasks.today.some((item) => item.id === todayTask.body.task.id));
+  assert.ok(overview.body.tasks.completionByUser.some((row) => row.userId === TEST_ACCOUNTS.owner.id));
+
+  const counts = await request("GET", "/tasks/counts", { cookie });
+  assert.equal(counts.status, 200);
+  assert.ok(counts.body.today >= 1);
+  assert.ok(counts.body.all >= 1);
+  assert.ok(counts.body.done >= 1);
 });
 
 test("AI test uses the latest saved AI config", async () => {

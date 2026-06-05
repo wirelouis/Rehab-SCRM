@@ -3,6 +3,7 @@ import { setActivePinia, createPinia } from "pinia";
 import { useWorkspaceStore, type Customer, type Task } from "@/stores/workspace";
 import { today, addDays } from "@/composables/useDates";
 import * as workspaceApi from "@/api/workspace";
+import { ApiError } from "@/api/client";
 
 vi.mock("@/api/workspace", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/workspace")>();
@@ -49,6 +50,7 @@ describe("workspace store", () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     localStorage.clear();
+    vi.restoreAllMocks();
     vi.mocked(workspaceApi.patchAi).mockClear();
   });
 
@@ -225,6 +227,144 @@ describe("workspace store", () => {
     expect(store.highRiskCustomers).toHaveLength(1);
     expect(store.renewalCustomers).toHaveLength(1);
     expect(store.stageDistribution["初诊建档"]).toBe(2);
+  });
+
+  it("pullFromBackend stores remote overview aggregates", async () => {
+    const store = useWorkspaceStore();
+    vi.spyOn(workspaceApi, "getMeta").mockResolvedValue({
+      meta: { clinicName: "远程门店", branchName: "", servicePhone: "", address: "", lastSavedAt: "" },
+      workspaceCode: "remote-code",
+    });
+    vi.spyOn(workspaceApi, "getAi").mockResolvedValue({
+      enabled: false,
+      baseUrl: "",
+      model: "",
+      apiKey: "",
+      temperature: 0.4,
+      lastCheckedAt: "",
+    });
+    vi.spyOn(workspaceApi, "getPermissions").mockResolvedValue(store.permissions);
+    vi.spyOn(workspaceApi, "getOnboarding").mockResolvedValue(store.onboarding);
+    vi.spyOn(workspaceApi, "getOverview").mockResolvedValue({
+      customers: {
+        total: 25,
+        highRiskCount: 4,
+        renewalCount: 6,
+        focusCount: 8,
+        followupDueCount: 3,
+        treatmentDueCount: 2,
+        staleFollowupCount: 1,
+        metrics: { count: 25, avgIntent: 73, highRiskPct: 16, avgStage: 58 },
+        stageDistribution: { 初诊建档: 5, 适应期: 5, 改善期: 5, 巩固期: 5, 续费沟通: 5 },
+        recentTrend: [{ date: today(), label: today().slice(5), value: 7 }],
+        focus: {
+          highRisk: [],
+          renewal: [],
+          followupDue: [],
+          treatmentDue: [],
+          staleFollowup: [],
+          operations: [],
+          therapistTreatments: [],
+        },
+      },
+      tasks: {
+        openCount: 12,
+        doneCount: 9,
+        todayOpenCount: 5,
+        weekOpenCount: 10,
+        overdueOpenCount: 2,
+        today: [],
+        overdue: [],
+        upcoming: [],
+        completionByUser: [{ userId: "u1", name: "成员", done: 9, total: 12, rate: 75 }],
+      },
+    });
+    vi.spyOn(workspaceApi, "listCustomers").mockResolvedValue({ items: [], total: 25, page: 1, pageSize: 20 });
+    vi.spyOn(workspaceApi, "listTasks").mockResolvedValue({ items: [], total: 21, page: 1, pageSize: 20 });
+    vi.spyOn(workspaceApi, "listActivities").mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
+
+    await expect(store.pullFromBackend()).resolves.toBe(true);
+    expect(store.customerOverview.total).toBe(25);
+    expect(store.customerOverview.metrics.avgIntent).toBe(73);
+    expect(store.taskOverview.todayOpenCount).toBe(5);
+    expect(store.taskOverview.completionByUser[0]?.rate).toBe(75);
+    expect(store.remoteLists.customers.total).toBe(25);
+  });
+
+  it("pullFromBackend tolerates forbidden customer and task lists", async () => {
+    const store = useWorkspaceStore();
+    vi.spyOn(workspaceApi, "getMeta").mockResolvedValue({
+      meta: { clinicName: "远程门店", branchName: "", servicePhone: "", address: "", lastSavedAt: "" },
+      workspaceCode: "remote-code",
+    });
+    vi.spyOn(workspaceApi, "getAi").mockResolvedValue({
+      enabled: false,
+      baseUrl: "",
+      model: "",
+      apiKey: "",
+      temperature: 0.4,
+      lastCheckedAt: "",
+    });
+    vi.spyOn(workspaceApi, "getPermissions").mockResolvedValue(store.permissions);
+    vi.spyOn(workspaceApi, "getOnboarding").mockResolvedValue(store.onboarding);
+    vi.spyOn(workspaceApi, "getOverview").mockResolvedValue({
+      customers: {
+        total: 0,
+        highRiskCount: 0,
+        renewalCount: 0,
+        focusCount: 0,
+        followupDueCount: 0,
+        treatmentDueCount: 0,
+        staleFollowupCount: 0,
+        metrics: { count: 0, avgIntent: 0, highRiskPct: 0, avgStage: 0 },
+        stageDistribution: {},
+        recentTrend: [],
+        focus: {
+          highRisk: [],
+          renewal: [],
+          followupDue: [],
+          treatmentDue: [],
+          staleFollowup: [],
+          operations: [],
+          therapistTreatments: [],
+        },
+      },
+      tasks: {
+        openCount: 0,
+        doneCount: 0,
+        todayOpenCount: 0,
+        weekOpenCount: 0,
+        overdueOpenCount: 0,
+        today: [],
+        overdue: [],
+        upcoming: [],
+        completionByUser: [],
+      },
+    });
+    vi.spyOn(workspaceApi, "listCustomers").mockRejectedValue(new ApiError("forbidden", 403));
+    vi.spyOn(workspaceApi, "listTasks").mockRejectedValue(new ApiError("forbidden", 403));
+    vi.spyOn(workspaceApi, "listActivities").mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 });
+
+    await expect(store.pullFromBackend()).resolves.toBe(true);
+    expect(store.customers).toHaveLength(0);
+    expect(store.tasks).toHaveLength(0);
+    expect(store.remoteLists.customers.total).toBe(0);
+    expect(store.remoteLists.tasks.total).toBe(0);
+  });
+
+  it("loadCustomerFromBackend upserts a customer missing from the current page", async () => {
+    const store = useWorkspaceStore();
+    store.data.sync.backendConnected = true;
+    vi.spyOn(workspaceApi, "getCustomer").mockResolvedValue({
+      ...seedCustomer({ name: "分页外客户" }),
+      id: "customer-off-page",
+      followups: [],
+      ai: { insight: "", memberMessage: "", teamPlan: "", updatedAt: "" },
+    });
+
+    await store.loadCustomerFromBackend("customer-off-page");
+    expect(workspaceApi.getCustomer).toHaveBeenCalledWith("customer-off-page");
+    expect(store.customerById("customer-off-page")?.name).toBe("分页外客户");
   });
 
   it("openTasks excludes done and sorts by due date", () => {

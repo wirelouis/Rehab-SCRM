@@ -82,7 +82,7 @@ jobs:
           retention-days: 7
 
   production-validation:
-    name: Production env and Docker config
+    name: Production Docker smoke
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -97,8 +97,12 @@ jobs:
           cat > .env <<'EOF'
           VITE_API_BASE=/api
           VITE_APP_NAME=Rehab-SCRM
-          SITE_DOMAIN=scrm.example.com
-          ACME_EMAIL=admin@example.com
+          APP_BIND_ADDRESS=127.0.0.1
+          APP_HOST_PORT=18080
+          APP_UID=1001
+          APP_GID=1001
+          ALLOW_DIRECT_PUBLIC_BIND=0
+          PUBLIC_ORIGIN=https://scrm.example.com
           NODE_ENV=production
           HOST=0.0.0.0
           PORT=3030
@@ -108,8 +112,33 @@ jobs:
           LOG_TO_FILE=1
           LOG_RETENTION_DAYS=30
           ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          BACKUP_RETENTION_DAYS=7
+          BACKUP_INTERVAL_SECONDS=86400
+          BACKUP_MAX_AGE_HOURS=48
           SQLITE_DUAL_WRITE=true
           SQLITE_PRIMARY_READ=true
           EOF
       - run: npm run check:prod-env
-      - run: docker compose --env-file .env -f docker-compose.prod.yml config
+      - run: npm run prepare:prod
+      - run: docker compose --env-file .env config
+      - run: docker compose build
+      - name: Initialize temporary admin
+        run: |
+          docker compose run --rm --no-deps \
+            -e INIT_ADMIN_NON_INTERACTIVE=1 \
+            -e WORKSPACE_CODE=clinic-ci-001 \
+            -e CLINIC_NAME='CI Clinic' \
+            -e INIT_ADMIN_ACCOUNT=owner \
+            -e INIT_ADMIN_PASSWORD='replace-with-a-strong-password' \
+            -e INIT_ADMIN_NAME='CI Owner' \
+            backend node init-admin.js
+      - run: docker compose up -d
+      - name: Smoke production stack
+        env:
+          SMOKE_ACCOUNT: owner
+          SMOKE_PASSWORD: replace-with-a-strong-password
+        run: npm run smoke:prod
+      - if: always()
+        run: docker compose logs --no-color --tail=100
+      - if: always()
+        run: docker compose down -v

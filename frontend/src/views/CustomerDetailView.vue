@@ -52,6 +52,8 @@ const ui = useUIStore();
 
 const customerId = computed(() => String(route.params.id));
 const customer = computed(() => workspace.customerById(customerId.value));
+const detailLoading = ref(false);
+const detailLoadError = ref("");
 const actor = computed(() => auth.user?.name || "未知");
 
 const stageIndex = computed(() => {
@@ -167,7 +169,18 @@ function syncForms(next?: Customer) {
   });
 }
 
-watch(customer, (next) => syncForms(next), { immediate: true });
+async function ensureCustomerLoaded() {
+  if (customer.value || !workspace.sync.backendConnected) return;
+  detailLoading.value = true;
+  detailLoadError.value = "";
+  try {
+    await workspace.loadCustomerFromBackend(customerId.value);
+  } catch (err) {
+    detailLoadError.value = err instanceof Error ? err.message : "客户档案加载失败";
+  } finally {
+    detailLoading.value = false;
+  }
+}
 
 async function patchCustomer(patch: Partial<Customer>, message: string) {
   if (!customer.value) return;
@@ -245,7 +258,22 @@ async function loadRelatedTasks() {
   }
 }
 
-watch(customerId, () => void loadRelatedTasks(), { immediate: true });
+watch(
+  customerId,
+  () => {
+    relatedTasks.value = [];
+    void ensureCustomerLoaded();
+  },
+  { immediate: true }
+);
+watch(
+  customer,
+  (next) => {
+    syncForms(next);
+    if (next) void loadRelatedTasks();
+  },
+  { immediate: true }
+);
 
 // 跟进 drawer
 const followupOpen = ref(false);
@@ -460,7 +488,10 @@ onMounted(() => {
     <Button variant="ghost" size="sm" @click="router.push('/customers')">
       <ArrowLeft class="h-4 w-4" aria-hidden="true" /> 返回客户列表
     </Button>
-    <EmptyState title="未找到该客户" description="可能已被删除，或链接已失效。" />
+    <EmptyState
+      :title="detailLoading ? '正在加载客户...' : '未找到该客户'"
+      :description="detailLoading ? '正在从后端读取客户档案。' : detailLoadError || '可能已被删除，或链接已失效。'"
+    />
   </div>
 
   <div v-else class="space-y-6">

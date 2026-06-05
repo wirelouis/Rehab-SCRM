@@ -71,6 +71,7 @@ function createTestWorkspace(overrides = {}) {
         "rehab.feedback",
         "plan.manage",
         "customer_detail.view",
+        "tasks.execute",
         "settings.view",
       ],
     },

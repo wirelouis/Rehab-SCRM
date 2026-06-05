@@ -34,8 +34,7 @@ function isSecureRequest(req) {
   const proto = String(req.headers["x-forwarded-proto"] || "")
     .split(",")[0]
     .trim();
-  const host = String(req.headers.host || "");
-  return proto === "https" || (host && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host));
+  return proto === "https";
 }
 
 function authCookie(value, req, maxAge = auth.SESSION_TTL_SECONDS) {
@@ -78,7 +77,9 @@ function summary() {
 
 function refreshWorkspaceMirror() {
   try {
-    return store.replaceFromDatabase();
+    const workspace = store.replaceFromDatabase();
+    store.flush();
+    return workspace;
   } catch (err) {
     log("warn", `Failed to refresh workspace mirror from SQLite: ${err.message}`);
     return store.get();
@@ -200,6 +201,50 @@ function hasPermission(userId, permId) {
   return (permissions[user.role] || []).includes(permId);
 }
 
+function hasAnyPermission(userId, permIds) {
+  return permIds.some((permId) => hasPermission(userId, permId));
+}
+
+function canListCustomers(session, user) {
+  if (!user) return false;
+  if (user.role === "owner") return true;
+  return hasAnyPermission(session.userId, ["customers.view_all", "customer_pool.manage", "customer_detail.view"]);
+}
+
+function canReadCustomer(session, user, customer) {
+  if (!user) return false;
+  if (user.role === "owner") return true;
+  if (!hasAnyPermission(session.userId, ["customers.view_all", "customer_pool.manage", "customer_detail.view"])) {
+    return false;
+  }
+  if (user.role === "therapist") return customer.therapistId === session.userId;
+  if (hasAnyPermission(session.userId, ["customers.view_all", "customer_pool.manage"])) return true;
+  return customer.operationsOwnerId === session.userId || customer.therapistId === session.userId;
+}
+
+function scopeCustomerFilters(filters, session, user) {
+  if (!user || user.role === "owner") return filters;
+  if (user.role === "therapist") {
+    return { ...filters, therapistId: session.userId };
+  }
+  if (!hasAnyPermission(session.userId, ["customers.view_all", "customer_pool.manage"])) {
+    return { ...filters, operationsOwnerId: session.userId };
+  }
+  return filters;
+}
+
+function canListTasks(session, user) {
+  if (!user) return false;
+  if (user.role === "owner") return true;
+  return hasAnyPermission(session.userId, ["tasks.view_all", "tasks.execute"]);
+}
+
+function scopeTaskFilters(filters, session, user) {
+  if (!user || user.role === "owner") return filters;
+  if (user.role === "therapist") return { ...filters, assignedUserId: session.userId };
+  return filters;
+}
+
 const CUSTOMER_PATCH_LABELS = {
   name: "姓名",
   phone: "电话",
@@ -268,7 +313,16 @@ function validateTaskRefs(body) {
 }
 
 function today() {
-  return new Date().toISOString().slice(0, 10);
+  const date = new Date();
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function addDays(dateString, amount) {
+  const [year, month, day] = dateString.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCDate(date.getUTCDate() + amount);
+  return date.toISOString().slice(0, 10);
 }
 
 function actorName(userId) {
@@ -290,20 +344,295 @@ function recordActivity({ type, customerId = "", actor = "系统", content, date
     );
 }
 
-// ─── Health ───
-router.add("GET", "/health", (ctx) => {
-  sendJson(
-    ctx.res,
-    200,
-    {
-      ok: true,
-      service: "rehab-scrm-backend",
-      workspaceCode: summary().workspaceCode,
-      summary: summary(),
-      timestamp: new Date().toISOString(),
+const STAGE_OPTIONS = ["初诊建档", "适应期", "改善期", "巩固期", "续费沟通"];
+const STAGE_RATES = {
+  初诊建档: 18,
+  适应期: 36,
+  改善期: 58,
+  巩固期: 78,
+  续费沟通: 92,
+};
+const RENEWAL_FOCUS_INTENTS = ["有意向", "高意向", "观望中"];
+
+function customerScopeWhere(session, user) {
+  const scoped = scopeCustomerFilters({}, session, user);
+  const conditions = ["deleted_at IS NULL"];
+  const params = [];
+  if (scoped.therapistId) {
+    conditions.push("therapist_id = ?");
+    params.push(scoped.therapistId);
+  }
+  if (scoped.operationsOwnerId) {
+    conditions.push("operations_owner_id = ?");
+    params.push(scoped.operationsOwnerId);
+  }
+  return { where: conditions.join(" AND "), params, filters: scoped };
+}
+
+function taskScopeWhere(session, user) {
+  const scoped = scopeTaskFilters({}, session, user);
+  const conditions = ["deleted_at IS NULL"];
+  const params = [];
+  if (scoped.assignedUserId) {
+    conditions.push("assigned_user_id = ?");
+    params.push(scoped.assignedUserId);
+  }
+  return { where: conditions.join(" AND "), params, filters: scoped };
+}
+
+function emptyTrend(days = 30) {
+  const start = addDays(today(), -(days - 1));
+  return Array.from({ length: days }, (_, index) => {
+    const date = addDays(start, index);
+    return { date, label: date.slice(5), value: 0 };
+  });
+}
+
+function uniqueById(items) {
+  const seen = new Set();
+  const result = [];
+  for (const item of items) {
+    if (!item || seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(item);
+  }
+  return result;
+}
+
+function emptyCustomerOverview() {
+  return {
+    total: 0,
+    highRiskCount: 0,
+    renewalCount: 0,
+    focusCount: 0,
+    followupDueCount: 0,
+    treatmentDueCount: 0,
+    staleFollowupCount: 0,
+    metrics: { count: 0, avgIntent: 0, highRiskPct: 0, avgStage: 0 },
+    stageDistribution: Object.fromEntries(STAGE_OPTIONS.map((stage) => [stage, 0])),
+    recentTrend: emptyTrend(),
+    focus: {
+      highRisk: [],
+      renewal: [],
+      followupDue: [],
+      treatmentDue: [],
+      staleFollowup: [],
+      operations: [],
+      therapistTreatments: [],
     },
-    ctx.req
-  );
+  };
+}
+
+function customerOverview(session, user) {
+  if (!canListCustomers(session, user)) return emptyCustomerOverview();
+
+  const { getDb } = require("./lib/db");
+  const db = getDb();
+  const todayStr = today();
+  const tomorrow = addDays(todayStr, 1);
+  const staleBefore = addDays(todayStr, -14);
+  const { where, params, filters } = customerScopeWhere(session, user);
+  const row = db
+    .prepare(
+      `SELECT
+        COUNT(*) AS total,
+        COALESCE(SUM(CASE WHEN risk_level >= 4 THEN 1 ELSE 0 END), 0) AS highRiskCount,
+        COALESCE(SUM(CASE WHEN status = '待续费' OR renewal_intent IN ('有意向', '高意向', '观望中') THEN 1 ELSE 0 END), 0) AS renewalCount,
+        COALESCE(SUM(CASE WHEN risk_level >= 4 OR status = '待续费' OR renewal_intent IN ('有意向', '高意向', '观望中') OR (next_followup_date IS NOT NULL AND next_followup_date != '' AND next_followup_date <= ?) OR (last_visit IS NOT NULL AND last_visit != '' AND last_visit <= ?) THEN 1 ELSE 0 END), 0) AS focusCount,
+        COALESCE(SUM(CASE WHEN next_followup_date IS NOT NULL AND next_followup_date != '' AND next_followup_date <= ? THEN 1 ELSE 0 END), 0) AS followupDueCount,
+        COALESCE(SUM(CASE WHEN next_treatment_date IS NOT NULL AND next_treatment_date != '' AND next_treatment_date <= ? THEN 1 ELSE 0 END), 0) AS treatmentDueCount,
+        COALESCE(SUM(CASE WHEN last_visit IS NOT NULL AND last_visit != '' AND last_visit <= ? THEN 1 ELSE 0 END), 0) AS staleFollowupCount,
+        COALESCE(AVG(COALESCE(intent_score, 0)), 0) AS avgIntent
+      FROM customers
+      WHERE ${where}`
+    )
+    .get(tomorrow, staleBefore, tomorrow, tomorrow, staleBefore, ...params);
+
+  const stageDistribution = Object.fromEntries(STAGE_OPTIONS.map((stage) => [stage, 0]));
+  const stageRows = db
+    .prepare(`SELECT stage, COUNT(*) AS count FROM customers WHERE ${where} GROUP BY stage`)
+    .all(...params);
+  for (const stageRow of stageRows) {
+    stageDistribution[stageRow.stage] = stageRow.count;
+  }
+
+  const total = Number(row.total || 0);
+  const highRiskCount = Number(row.highRiskCount || 0);
+  const avgStage = total
+    ? Math.round(
+        Object.entries(stageDistribution).reduce((sum, [stage, count]) => sum + (STAGE_RATES[stage] || 24) * count, 0) /
+          total
+      )
+    : 0;
+
+  const trend = emptyTrend();
+  const trendIndex = new Map(trend.map((bucket, index) => [bucket.date, index]));
+  const trendRows = db
+    .prepare(
+      `SELECT last_visit AS date, COUNT(*) AS count
+      FROM customers
+      WHERE ${where} AND last_visit IS NOT NULL AND last_visit != '' AND last_visit BETWEEN ? AND ?
+      GROUP BY last_visit`
+    )
+    .all(...params, trend[0].date, todayStr);
+  for (const trendRow of trendRows) {
+    const index = trendIndex.get(trendRow.date);
+    if (index !== undefined) trend[index].value = trendRow.count;
+  }
+
+  const highRisk = customerRepo.findPage({ ...filters, riskLevel: 4 }, 1, 6).items;
+  const renewal = customerRepo.findPage(
+    { ...filters, statusOrRenewalIntents: { status: "待续费", renewalIntents: RENEWAL_FOCUS_INTENTS } },
+    1,
+    6
+  ).items;
+  const followupDue = customerRepo.findPage({ ...filters, nextFollowupOnOrBefore: tomorrow }, 1, 6).items;
+  const treatmentDue = customerRepo.findPage({ ...filters, nextTreatmentOnOrBefore: tomorrow }, 1, 6).items;
+  const staleFollowup = customerRepo.findPage({ ...filters, lastVisitOnOrBefore: staleBefore }, 1, 6).items;
+  const therapistTreatments = customerRepo.findPage({ ...filters, nextTreatmentOnOrAfter: todayStr }, 1, 6).items;
+
+  return {
+    total,
+    highRiskCount,
+    renewalCount: Number(row.renewalCount || 0),
+    focusCount: Number(row.focusCount || 0),
+    followupDueCount: Number(row.followupDueCount || 0),
+    treatmentDueCount: Number(row.treatmentDueCount || 0),
+    staleFollowupCount: Number(row.staleFollowupCount || 0),
+    metrics: {
+      count: total,
+      avgIntent: total ? Math.round(Number(row.avgIntent || 0)) : 0,
+      highRiskPct: total ? Math.round((highRiskCount / total) * 100) : 0,
+      avgStage,
+    },
+    stageDistribution,
+    recentTrend: trend,
+    focus: {
+      highRisk,
+      renewal,
+      followupDue,
+      treatmentDue,
+      staleFollowup,
+      operations: uniqueById([...followupDue, ...staleFollowup, ...renewal, ...highRisk]).slice(0, 6),
+      therapistTreatments,
+    },
+  };
+}
+
+function emptyTaskOverview() {
+  return {
+    openCount: 0,
+    doneCount: 0,
+    todayOpenCount: 0,
+    weekOpenCount: 0,
+    overdueOpenCount: 0,
+    today: [],
+    overdue: [],
+    upcoming: [],
+    completionByUser: [],
+  };
+}
+
+function taskOverview(session, user) {
+  if (!canListTasks(session, user)) return emptyTaskOverview();
+
+  const { getDb } = require("./lib/db");
+  const db = getDb();
+  const todayStr = today();
+  const weekEnd = addDays(todayStr, 7);
+  const tomorrow = addDays(todayStr, 1);
+  const { where, params, filters } = taskScopeWhere(session, user);
+  const row = db
+    .prepare(
+      `SELECT
+        COALESCE(SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END), 0) AS openCount,
+        COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0) AS doneCount,
+        COALESCE(SUM(CASE WHEN status = 'open' AND due_date = ? THEN 1 ELSE 0 END), 0) AS todayOpenCount,
+        COALESCE(SUM(CASE WHEN status = 'open' AND due_date >= ? AND due_date <= ? THEN 1 ELSE 0 END), 0) AS weekOpenCount,
+        COALESCE(SUM(CASE WHEN status = 'open' AND due_date < ? THEN 1 ELSE 0 END), 0) AS overdueOpenCount
+      FROM tasks
+      WHERE ${where}`
+    )
+    .get(todayStr, todayStr, weekEnd, todayStr, ...params);
+
+  const completionRows = db
+    .prepare(
+      `SELECT users.id AS userId, users.name AS name,
+        COALESCE(SUM(CASE WHEN tasks.status = 'done' THEN 1 ELSE 0 END), 0) AS done,
+        COUNT(tasks.id) AS total
+      FROM tasks
+      INNER JOIN users ON users.id = tasks.assigned_user_id AND users.deleted_at IS NULL
+      WHERE tasks.deleted_at IS NULL ${filters.assignedUserId ? "AND tasks.assigned_user_id = ?" : ""}
+      GROUP BY users.id, users.name
+      HAVING COUNT(tasks.id) > 0`
+    )
+    .all(...(filters.assignedUserId ? [filters.assignedUserId] : []))
+    .map((item) => ({
+      userId: item.userId,
+      name: item.name,
+      done: Number(item.done || 0),
+      total: Number(item.total || 0),
+      rate: item.total ? Math.round((Number(item.done || 0) / Number(item.total || 0)) * 100) : 0,
+    }))
+    .sort((left, right) => right.rate - left.rate);
+
+  return {
+    openCount: Number(row.openCount || 0),
+    doneCount: Number(row.doneCount || 0),
+    todayOpenCount: Number(row.todayOpenCount || 0),
+    weekOpenCount: Number(row.weekOpenCount || 0),
+    overdueOpenCount: Number(row.overdueOpenCount || 0),
+    today: taskRepo.findPage({ ...filters, status: "open", dueDate: todayStr }, 1, 6).items,
+    overdue: taskRepo.findPage({ ...filters, status: "open", dueBefore: todayStr }, 1, 6).items,
+    upcoming: taskRepo.findPage({ ...filters, status: "open", dueDateFrom: tomorrow }, 1, 6).items,
+    completionByUser: completionRows,
+  };
+}
+
+// ─── Health ───
+function livePayload() {
+  return {
+    ok: true,
+    service: "rehab-scrm-backend",
+    timestamp: new Date().toISOString(),
+  };
+}
+
+function validEncryptionKey() {
+  return /^[0-9a-fA-F]{64}$/.test(process.env.ENCRYPTION_KEY || "");
+}
+
+function readiness() {
+  const checks = {
+    database: false,
+    initialized: false,
+    encryptionKey: process.env.NODE_ENV !== "production" || validEncryptionKey(),
+  };
+  try {
+    const { getDb } = require("./lib/db");
+    const db = getDb();
+    db.prepare("SELECT 1").get();
+    checks.database = true;
+    const users = db.prepare("SELECT COUNT(*) AS count FROM users WHERE deleted_at IS NULL").get();
+    checks.initialized = Number(users.count || 0) > 0;
+  } catch {
+    checks.database = false;
+  }
+  const ok = Object.values(checks).every(Boolean);
+  return { ok, service: "rehab-scrm-backend", checks, timestamp: new Date().toISOString() };
+}
+
+router.add("GET", "/live", (ctx) => {
+  sendJson(ctx.res, 200, livePayload(), ctx.req);
+});
+
+router.add("GET", "/ready", (ctx) => {
+  const payload = readiness();
+  sendJson(ctx.res, payload.ok ? 200 : 503, payload, ctx.req);
+});
+
+router.add("GET", "/health", (ctx) => {
+  sendJson(ctx.res, 200, livePayload(), ctx.req);
 });
 
 // ─── Auth ───
@@ -409,6 +738,22 @@ router.add("GET", "/workspace/onboarding", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
   sendJson(ctx.res, 200, { onboarding: getOnboarding() }, ctx.req);
+});
+
+router.add("GET", "/workspace/overview", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  const currentUser = userRepo.findById(session.userId);
+  if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+  sendJson(
+    ctx.res,
+    200,
+    {
+      customers: customerOverview(session, currentUser),
+      tasks: taskOverview(session, currentUser),
+    },
+    ctx.req
+  );
 });
 
 router.add("POST", "/workspace/sync", async (ctx) => {
@@ -532,19 +877,15 @@ router.add("GET", "/users", (ctx) => {
   if (!requirePermission(ctx, session, "users.manage")) return;
 
   const q = ctx.url.searchParams;
-  let list = userRepo.findAll(q.get("role") ? { role: q.get("role") } : {});
-  const search = (q.get("search") || "").toLowerCase();
-  if (search) {
-    list = list.filter(
-      (u) =>
-        u.account.toLowerCase().includes(search) ||
-        u.name.toLowerCase().includes(search) ||
-        (u.title || "").toLowerCase().includes(search)
-    );
-  }
-
-  const page = paginate(list.map(sanitizeUser), q.get("page"), q.get("pageSize"));
-  sendJson(ctx.res, 200, page, ctx.req);
+  const page = userRepo.findPage(
+    {
+      role: q.get("role") || "",
+      search: q.get("search") || "",
+    },
+    q.get("page"),
+    q.get("pageSize")
+  );
+  sendJson(ctx.res, 200, { ...page, items: page.items.map(sanitizeUser) }, ctx.req);
 });
 
 router.add("POST", "/users", async (ctx) => {
@@ -676,9 +1017,12 @@ router.add("GET", "/customers", (ctx) => {
 
   const currentUser = userRepo.findById(session.userId);
   if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+  if (!canListCustomers(session, currentUser)) {
+    return sendJson(ctx.res, 403, { error: "forbidden", message: "无权查看客户列表" }, ctx.req);
+  }
 
   const q = ctx.url.searchParams;
-  const filters = {
+  let filters = {
     search: q.get("search") || "",
     stage: q.get("stage") || "",
     status: q.get("status") || "",
@@ -688,13 +1032,8 @@ router.add("GET", "/customers", (ctx) => {
     riskLevel: q.get("riskLevel") ? Number(q.get("riskLevel")) : undefined,
   };
 
-  // 数据级权限：therapist 只能看自己负责的客户
-  if (currentUser.role === "therapist") {
-    filters.therapistId = session.userId;
-  }
-
-  const list = customerRepo.findAll(filters);
-  sendJson(ctx.res, 200, paginate(list, q.get("page"), q.get("pageSize")), ctx.req);
+  filters = scopeCustomerFilters(filters, session, currentUser);
+  sendJson(ctx.res, 200, customerRepo.findPage(filters, q.get("page"), q.get("pageSize")), ctx.req);
 });
 
 router.add("POST", "/customers", async (ctx) => {
@@ -740,9 +1079,9 @@ router.add("GET", "/customers/:id", (ctx) => {
   const customer = customerRepo.findById(ctx.params.id);
   if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
 
-  // 数据级权限：therapist 只能看自己负责的客户
   const currentUser = userRepo.findById(session.userId);
-  if (currentUser && currentUser.role === "therapist" && customer.therapistId !== session.userId) {
+  if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+  if (!canReadCustomer(session, currentUser, customer)) {
     return sendJson(ctx.res, 403, { error: "forbidden", message: "无权访问此客户" }, ctx.req);
   }
 
@@ -806,16 +1145,59 @@ router.add("POST", "/customers/:id/followups", async (ctx) => {
   sendJson(ctx.res, 201, { ok: true, customer: updated, followup }, ctx.req);
 });
 
+router.add("GET", "/tasks/counts", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+
+  const currentUser = userRepo.findById(session.userId);
+  if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+  if (!canListTasks(session, currentUser)) {
+    return sendJson(ctx.res, 403, { error: "forbidden", message: "无权查看任务列表" }, ctx.req);
+  }
+
+  const q = ctx.url.searchParams;
+  const baseFilters = scopeTaskFilters(
+    {
+      search: q.get("search") || "",
+      customerId: q.get("customerId") || "",
+      type: q.get("type") || "",
+      assignedRole: q.get("assignedRole") || "",
+      assignedUserId: q.get("assignedUserId") || "",
+      priority: q.get("priority") || "",
+    },
+    session,
+    currentUser
+  );
+  const todayStr = today();
+  const count = (filters) => taskRepo.findPage({ ...baseFilters, ...filters }, 1, 1).total;
+
+  sendJson(
+    ctx.res,
+    200,
+    {
+      today: count({ status: "open", dueDate: todayStr }),
+      week: count({ status: "open", dueDateFrom: todayStr, dueDateTo: addDays(todayStr, 7) }),
+      overdue: count({ status: "open", dueBefore: todayStr }),
+      all: count({ status: "open" }),
+      done: count({ status: "done" }),
+    },
+    ctx.req
+  );
+});
+
 router.add("GET", "/tasks", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
 
   const currentUser = userRepo.findById(session.userId);
   if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
+  if (!canListTasks(session, currentUser)) {
+    return sendJson(ctx.res, 403, { error: "forbidden", message: "无权查看任务列表" }, ctx.req);
+  }
 
   const q = ctx.url.searchParams;
   const filter = q.get("filter");
-  const filters = {
+  let filters = {
     search: q.get("search") || "",
     status: q.get("status") || (filter === "open" || filter === "done" ? filter : ""),
     customerId: q.get("customerId") || "",
@@ -825,25 +1207,25 @@ router.add("GET", "/tasks", (ctx) => {
     priority: q.get("priority") || "",
   };
 
-  // 数据级权限：therapist 只能看分配给自己的任务
-  if (currentUser.role === "therapist") {
-    filters.assignedUserId = session.userId;
+  const todayStr = today();
+  if (filter === "today") {
+    filters.status = "open";
+    filters.dueDate = todayStr;
+  } else if (filter === "week") {
+    filters.status = "open";
+    filters.dueDateFrom = todayStr;
+    filters.dueDateTo = addDays(todayStr, 7);
+  } else if (filter === "overdue") {
+    filters.status = "open";
+    filters.dueBefore = todayStr;
+  } else if (filter === "done") {
+    filters.status = "done";
+  } else if (filter === "open") {
+    filters.status = "open";
   }
 
-  let list = taskRepo.findAll(filters);
-  const todayStr = today();
-  if (filter === "today") list = list.filter((t) => t.status === "open" && t.dueDate === todayStr);
-  else if (filter === "week")
-    list = list.filter((t) => {
-      const dueTime = new Date(`${t.dueDate}T00:00:00`).getTime();
-      const startTime = new Date(`${todayStr}T00:00:00`).getTime();
-      const diffDays = Math.floor((dueTime - startTime) / 86400000);
-      return t.status === "open" && diffDays >= 0 && diffDays <= 7;
-    });
-  else if (filter === "overdue") list = list.filter((t) => t.status === "open" && t.dueDate < todayStr);
-  else if (filter === "done") list = list.filter((t) => t.status === "done");
-  else if (filter === "open") list = list.filter((t) => t.status === "open");
-  sendJson(ctx.res, 200, paginate(list, q.get("page"), q.get("pageSize")), ctx.req);
+  filters = scopeTaskFilters(filters, session, currentUser);
+  sendJson(ctx.res, 200, taskRepo.findPage(filters, q.get("page"), q.get("pageSize")), ctx.req);
 });
 
 router.add("POST", "/tasks", async (ctx) => {

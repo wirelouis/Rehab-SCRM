@@ -57,7 +57,7 @@ async function waitForReady() {
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
     try {
-      const r = await request("GET", "/health");
+      const r = await request("GET", "/ready");
       if (r.status === 200) return;
     } catch {
       /* still booting */
@@ -357,4 +357,71 @@ test("ai.test requires ai.generate permission (therapist 403)", async () => {
   const token = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
   const r = await request("POST", "/ai/test", { token, body: {} });
   assert.equal(r.status, 403);
+});
+
+test("removed customer and task read permissions block granular reads", async () => {
+  const ownerToken = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
+  const operationsToken = await login(TEST_ACCOUNTS.operations.account, TEST_ACCOUNTS.operations.password);
+  const therapistToken = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
+  const ownerPerms = [
+    "analytics.view",
+    "customers.view_all",
+    "tasks.view_all",
+    "permissions.manage",
+    "users.manage",
+    "ai.manage",
+    "sync.manage",
+    "settings.view",
+  ];
+
+  const noCustomerRead = await request("PATCH", "/workspace/permissions", {
+    token: ownerToken,
+    body: {
+      permissions: {
+        owner: ownerPerms,
+        operations: ["tasks.execute"],
+        therapist: ["tasks.execute"],
+      },
+    },
+  });
+  assert.equal(noCustomerRead.status, 200);
+
+  const operationsCustomers = await request("GET", "/customers?page=1&pageSize=20", { token: operationsToken });
+  assert.equal(operationsCustomers.status, 403);
+  const operationsCustomerDetail = await request("GET", "/customers/customer-owned", { token: operationsToken });
+  assert.equal(operationsCustomerDetail.status, 403);
+
+  const noTaskRead = await request("PATCH", "/workspace/permissions", {
+    token: ownerToken,
+    body: {
+      permissions: {
+        owner: ownerPerms,
+        operations: ["customer_pool.manage"],
+        therapist: ["customer_detail.view"],
+      },
+    },
+  });
+  assert.equal(noTaskRead.status, 200);
+
+  const operationsTasks = await request("GET", "/tasks?page=1&pageSize=20", { token: operationsToken });
+  assert.equal(operationsTasks.status, 403);
+  const therapistTasks = await request("GET", "/tasks?page=1&pageSize=20", { token: therapistToken });
+  assert.equal(therapistTasks.status, 403);
+
+  const noTherapistCustomerDetail = await request("PATCH", "/workspace/permissions", {
+    token: ownerToken,
+    body: {
+      permissions: {
+        owner: ownerPerms,
+        operations: ["customer_pool.manage", "tasks.execute"],
+        therapist: ["tasks.execute"],
+      },
+    },
+  });
+  assert.equal(noTherapistCustomerDetail.status, 200);
+
+  const therapistCustomers = await request("GET", "/customers?page=1&pageSize=20", { token: therapistToken });
+  assert.equal(therapistCustomers.status, 403);
+  const therapistCustomerDetail = await request("GET", "/customers/customer-owned", { token: therapistToken });
+  assert.equal(therapistCustomerDetail.status, 403);
 });

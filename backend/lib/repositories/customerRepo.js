@@ -63,8 +63,13 @@ function findById(id, opts = {}) {
   return row ? mapRow(row) : null;
 }
 
-function findAll(filters = {}) {
-  const db = getDb();
+function pageParams(page, pageSize) {
+  const p = Math.max(1, Number(page) || 1);
+  const ps = Math.min(100, Math.max(1, Number(pageSize) || 20));
+  return { page: p, pageSize: ps, offset: (p - 1) * ps };
+}
+
+function buildWhere(filters = {}) {
   const conditions = ["deleted_at IS NULL"];
   const params = [];
 
@@ -88,9 +93,42 @@ function findAll(filters = {}) {
     conditions.push("renewal_intent = ?");
     params.push(filters.renewalIntent);
   }
+  if (Array.isArray(filters.renewalIntents) && filters.renewalIntents.length > 0) {
+    conditions.push(`renewal_intent IN (${filters.renewalIntents.map(() => "?").join(", ")})`);
+    params.push(...filters.renewalIntents);
+  }
+  if (filters.statusOrRenewalIntents) {
+    const renewalIntents = filters.statusOrRenewalIntents.renewalIntents || [];
+    const clauses = [];
+    if (filters.statusOrRenewalIntents.status) {
+      clauses.push("status = ?");
+      params.push(filters.statusOrRenewalIntents.status);
+    }
+    if (renewalIntents.length > 0) {
+      clauses.push(`renewal_intent IN (${renewalIntents.map(() => "?").join(", ")})`);
+      params.push(...renewalIntents);
+    }
+    if (clauses.length > 0) conditions.push(`(${clauses.join(" OR ")})`);
+  }
   if (filters.riskLevel) {
     conditions.push("risk_level >= ?");
     params.push(filters.riskLevel);
+  }
+  if (filters.nextFollowupOnOrBefore) {
+    conditions.push("next_followup_date IS NOT NULL AND next_followup_date != '' AND next_followup_date <= ?");
+    params.push(filters.nextFollowupOnOrBefore);
+  }
+  if (filters.nextTreatmentOnOrBefore) {
+    conditions.push("next_treatment_date IS NOT NULL AND next_treatment_date != '' AND next_treatment_date <= ?");
+    params.push(filters.nextTreatmentOnOrBefore);
+  }
+  if (filters.nextTreatmentOnOrAfter) {
+    conditions.push("next_treatment_date IS NOT NULL AND next_treatment_date != '' AND next_treatment_date >= ?");
+    params.push(filters.nextTreatmentOnOrAfter);
+  }
+  if (filters.lastVisitOnOrBefore) {
+    conditions.push("last_visit IS NOT NULL AND last_visit != '' AND last_visit <= ?");
+    params.push(filters.lastVisitOnOrBefore);
   }
   if (filters.search) {
     conditions.push("(name LIKE ? OR phone LIKE ? OR issue LIKE ? OR goal LIKE ? OR assessment LIKE ? OR tags LIKE ?)");
@@ -98,9 +136,26 @@ function findAll(filters = {}) {
     params.push(searchPattern, searchPattern, searchPattern, searchPattern, searchPattern, searchPattern);
   }
 
-  const sql = `SELECT * FROM customers WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC`;
+  return { where: conditions.join(" AND "), params };
+}
+
+function findAll(filters = {}) {
+  const db = getDb();
+  const { where, params } = buildWhere(filters);
+  const sql = `SELECT * FROM customers WHERE ${where} ORDER BY created_at DESC`;
   const rows = db.prepare(sql).all(...params);
   return rows.map(mapRow);
+}
+
+function findPage(filters = {}, page, pageSize) {
+  const db = getDb();
+  const { page: p, pageSize: ps, offset } = pageParams(page, pageSize);
+  const { where, params } = buildWhere(filters);
+  const total = db.prepare(`SELECT COUNT(*) AS count FROM customers WHERE ${where}`).get(...params).count;
+  const rows = db
+    .prepare(`SELECT * FROM customers WHERE ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+    .all(...params, ps, offset);
+  return { items: rows.map(mapRow), total, page: p, pageSize: ps };
 }
 
 function update(id, data) {
@@ -271,6 +326,7 @@ module.exports = {
   create,
   findById,
   findAll,
+  findPage,
   update,
   softDelete,
   restore,

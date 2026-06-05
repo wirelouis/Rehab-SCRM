@@ -4,10 +4,22 @@ services:
       context: .
       dockerfile: docker/frontend.Dockerfile
     ports:
-      - "80:80"
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_HOST_PORT:-18080}:8080"
     depends_on:
-      backend:
-        condition: service_healthy
+      - backend
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    restart: unless-stopped
+    networks:
+      - rehab-net
 
   backend:
     build:
@@ -15,21 +27,90 @@ services:
       dockerfile: docker/backend.Dockerfile
     env_file:
       - .env
-    ports:
-      - "3030:3030"
+    expose:
+      - "3030"
     environment:
       - NODE_ENV=production
       - HOST=0.0.0.0
       - PORT=3030
+      - LOG_LEVEL=info
+      - LOG_TO_FILE=1
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
     volumes:
-      - backend-data:/app/data
+      - ./data/workspace:/app/data
+      - ./data/logs:/app/data/logs
+      - ./data/snapshots:/app/data/snapshots
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3030/health"]
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3030/ready').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
       interval: 30s
       timeout: 5s
       start_period: 10s
       retries: 3
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     restart: unless-stopped
+    networks:
+      - rehab-net
 
-volumes:
-  backend-data:
+  backup:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    env_file:
+      - .env
+    environment:
+      - BACKUP_WORKSPACE_DIR=/source/workspace
+      - BACKUP_SNAPSHOTS_DIR=/source/snapshots
+      - BACKUP_OUTPUT_DIR=/backups
+      - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-7}
+      - BACKUP_INTERVAL_SECONDS=${BACKUP_INTERVAL_SECONDS:-86400}
+      - BACKUP_MAX_AGE_HOURS=${BACKUP_MAX_AGE_HOURS:-48}
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    volumes:
+      - ./data/workspace:/source/workspace:ro
+      - ./data/snapshots:/source/snapshots:ro
+      - ./data/backups:/backups
+    entrypoint: >
+      /bin/sh -c "
+        while true; do
+          node tools/backup-data.js || true;
+          sleep $${BACKUP_INTERVAL_SECONDS:-86400};
+        done
+      "
+    healthcheck:
+      test: ["CMD", "node", "tools/check-backup-health.js"]
+      interval: 1h
+      timeout: 10s
+      start_period: 2m
+      retries: 3
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    restart: unless-stopped
+    networks:
+      - rehab-net
+
+networks:
+  rehab-net:
+    driver: bridge

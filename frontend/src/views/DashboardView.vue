@@ -34,28 +34,33 @@ const myCustomers = computed(() => {
   return workspace.customers.filter((customer) => customer.therapistId === auth.user?.id || !customer.therapistId);
 });
 const therapistTreatmentCustomers = computed(() =>
-  myCustomers.value
-    .filter((customer) => customer.nextTreatmentDate && customer.nextTreatmentDate >= today())
-    .slice(0, 6)
+  workspace.sync.backendConnected
+    ? workspace.customerOverview.focus.therapistTreatments
+    : myCustomers.value
+        .filter((customer) => customer.nextTreatmentDate && customer.nextTreatmentDate >= today())
+        .slice(0, 6)
 );
 const operationsFocusCustomers = computed(() =>
-  [
-    ...workspace.followupDueCustomers,
-    ...workspace.staleFollowupCustomers,
-    ...workspace.renewalCustomers,
-    ...workspace.highRiskCustomers,
-  ]
-    .filter((customer, index, list) => list.findIndex((item) => item.id === customer.id) === index)
-    .slice(0, 6)
+  workspace.sync.backendConnected
+    ? workspace.customerOverview.focus.operations
+    : [
+        ...workspace.followupDueCustomers,
+        ...workspace.staleFollowupCustomers,
+        ...workspace.renewalCustomers,
+        ...workspace.highRiskCustomers,
+      ]
+        .filter((customer, index, list) => list.findIndex((item) => item.id === customer.id) === index)
+        .slice(0, 6)
 );
-const operationsFocusCount = computed(
-  () =>
-    [
-      ...workspace.followupDueCustomers,
-      ...workspace.staleFollowupCustomers,
-      ...workspace.renewalCustomers,
-      ...workspace.highRiskCustomers,
-    ].filter((customer, index, list) => list.findIndex((item) => item.id === customer.id) === index).length
+const operationsFocusCount = computed(() =>
+  workspace.sync.backendConnected
+    ? workspace.customerOverview.focusCount
+    : [
+        ...workspace.followupDueCustomers,
+        ...workspace.staleFollowupCustomers,
+        ...workspace.renewalCustomers,
+        ...workspace.highRiskCustomers,
+      ].filter((customer, index, list) => list.findIndex((item) => item.id === customer.id) === index).length
 );
 
 const metricList = computed(() => {
@@ -63,25 +68,25 @@ const metricList = computed(() => {
     return [
       {
         label: "今日需处理",
-        value: workspace.overdueTasks.length + workspace.todayTasks.length,
-        hint: `逾期 ${workspace.overdueTasks.length} 项，今天到期 ${workspace.todayTasks.length} 项`,
+        value: workspace.taskOverview.overdueOpenCount + workspace.taskOverview.todayOpenCount,
+        hint: `逾期 ${workspace.taskOverview.overdueOpenCount} 项，今天到期 ${workspace.taskOverview.todayOpenCount} 项`,
         tone: "brand" as const,
       },
       {
         label: "需要关注客户",
-        value: workspace.highRiskCustomers.length,
+        value: workspace.customerOverview.highRiskCount,
         hint: "高风险或需要负责人介入",
         tone: "danger" as const,
       },
       {
         label: "可能续费客户",
-        value: workspace.renewalCustomers.length,
+        value: workspace.customerOverview.renewalCount,
         hint: "处于续费窗口或已有意向",
         tone: "warn" as const,
       },
       {
         label: "逾期未处理任务",
-        value: workspace.overdueTasks.length,
+        value: workspace.taskOverview.overdueOpenCount,
         hint: "已超过截止日期仍未完成",
         tone: "slate" as const,
       },
@@ -89,24 +94,34 @@ const metricList = computed(() => {
   }
   if (roleMode.value === "therapist") {
     return [
-      { label: "今日治疗任务", value: workspace.todayTasks.length, hint: "今天需要处理或反馈", tone: "brand" as const },
-      { label: "我负责的客户", value: myCustomers.value.length, hint: "与自己相关的客户", tone: "ok" as const },
+      {
+        label: "今日治疗任务",
+        value: workspace.taskOverview.todayOpenCount,
+        hint: "今天需要处理或反馈",
+        tone: "brand" as const,
+      },
+      { label: "我负责的客户", value: workspace.customerOverview.total, hint: "与自己相关的客户", tone: "ok" as const },
       {
         label: "复诊/治疗临近",
-        value: workspace.treatmentDueCustomers.length,
+        value: workspace.customerOverview.treatmentDueCount,
         hint: "今日或明日复诊/治疗",
         tone: "warn" as const,
       },
       {
         label: "逾期未处理任务",
-        value: workspace.overdueTasks.length,
+        value: workspace.taskOverview.overdueOpenCount,
         hint: "需要尽快反馈或补记录",
         tone: "danger" as const,
       },
     ];
   }
   return [
-    { label: "今日需跟进", value: workspace.todayTasks.length, hint: "今天到期的客户动作", tone: "brand" as const },
+    {
+      label: "今日需跟进",
+      value: workspace.taskOverview.todayOpenCount,
+      hint: "今天到期的客户动作",
+      tone: "brand" as const,
+    },
     {
       label: "需主动联系客户",
       value: operationsFocusCount.value,
@@ -115,13 +130,13 @@ const metricList = computed(() => {
     },
     {
       label: "可能续费客户",
-      value: workspace.renewalCustomers.length,
+      value: workspace.customerOverview.renewalCount,
       hint: "适合主动确认方案",
       tone: "violet" as const,
     },
     {
       label: "高风险需处理",
-      value: workspace.highRiskCustomers.length,
+      value: workspace.customerOverview.highRiskCount,
       hint: "需要明确处理动作",
       tone: "danger" as const,
     },
@@ -129,12 +144,14 @@ const metricList = computed(() => {
 });
 
 const todayList = computed(() => {
-  if (roleMode.value === "owner") return [...workspace.overdueTasks, ...workspace.todayTasks].slice(0, 6);
-  return workspace.todayTasks.slice(0, 6);
+  if (roleMode.value === "owner")
+    return [...workspace.taskOverview.overdue, ...workspace.taskOverview.today].slice(0, 6);
+  return workspace.taskOverview.today.slice(0, 6);
 });
-const upcomingList = computed(() => workspace.openTasks.filter((t) => t.dueDate > today()).slice(0, 6));
-const overdueList = computed(() => workspace.overdueTasks.slice(0, 6));
+const upcomingList = computed(() => workspace.taskOverview.upcoming.slice(0, 6));
+const overdueList = computed(() => workspace.taskOverview.overdue.slice(0, 6));
 const activityList = computed(() => workspace.activities.slice(0, 8));
+const highRiskList = computed(() => workspace.customerOverview.focus.highRisk.slice(0, 6));
 const taskPanelTitle = computed(() => {
   if (roleMode.value === "owner") return "团队积压与今日任务";
   if (roleMode.value === "therapist") return "今日治疗与反馈任务";
@@ -142,7 +159,7 @@ const taskPanelTitle = computed(() => {
 });
 const taskPanelDescription = computed(() => {
   if (roleMode.value === "owner")
-    return `逾期 ${workspace.overdueTasks.length} 项，今日 ${workspace.todayTasks.length} 项`;
+    return `逾期 ${workspace.taskOverview.overdueOpenCount} 项，今日 ${workspace.taskOverview.todayOpenCount} 项`;
   if (roleMode.value === "therapist") return "优先处理自己负责客户的治疗反馈";
   return "优先完成到期跟进、回访和续费沟通";
 });
@@ -343,10 +360,10 @@ function gotoCustomer(id: string) {
 
       <Card class="p-12">
         <SectionHeader title="高风险客户" description="需要重点关注" />
-        <EmptyState v-if="workspace.highRiskCustomers.length === 0" title="目前无高风险" />
+        <EmptyState v-if="highRiskList.length === 0" title="目前无高风险" />
         <ul v-else class="space-y-3">
           <li
-            v-for="c in workspace.highRiskCustomers.slice(0, 6)"
+            v-for="c in highRiskList"
             :key="c.id"
             class="cursor-pointer rounded-lg border border-border bg-card px-3 py-2.5 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             tabindex="0"

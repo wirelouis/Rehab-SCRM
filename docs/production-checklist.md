@@ -8,8 +8,8 @@
 
 - [ ] 服务器是正式环境，不是个人办公电脑。
 - [ ] Docker 和 Docker Compose 已安装，`docker --version`、`docker compose version` 能正常输出版本。
-- [ ] 域名 DNS 已指向服务器公网 IP。
-- [ ] 服务器防火墙或云安全组已开放 80 和 443。
+- [ ] 域名 DNS 已指向外层反向代理所在服务器或负载均衡。
+- [ ] 外层反向代理已经配置 HTTPS 证书和公网入口。
 - [ ] 项目代码位于通用部署目录，例如 `/opt/rehab-scrm` 或运维团队指定目录。
 - [ ] 当前代码来自干净 clone 或已确认 `git diff --ignore-space-at-eol --name-only` 只包含真实改动。
 
@@ -17,23 +17,27 @@
 
 - [ ] 已从 `.env.example` 复制生成 `.env`。
 - [ ] `NODE_ENV=production`。
-- [ ] `SITE_DOMAIN` 是真实访问域名，例如 `scrm.your-clinic.com`，没有带 `https://`、路径或本地地址。
-- [ ] `ACME_EMAIL` 是真实邮箱，不是示例占位值。
-- [ ] `CORS_ORIGINS` 是真实 HTTPS 访问地址，例如 `https://scrm.your-clinic.com`。
-- [ ] `CORS_ORIGINS` 不包含 `localhost`、`127.0.0.1` 或 `your-domain.com`。
-- [ ] `CORS_ORIGINS` 包含 `https://` + `SITE_DOMAIN`。
+- [ ] `APP_BIND_ADDRESS=127.0.0.1`，除非明确需要服务器 IP 或局域网直连。
+- [ ] `APP_HOST_PORT` 是可用高端口，例如 `18080`。
+- [ ] `APP_UID` / `APP_GID` 是部署用户的 `id -u` / `id -g`，或已确认这些 UID/GID 对 `data/*` 可写。
+- [ ] `PUBLIC_ORIGIN` 是浏览器最终访问地址，例如 `https://scrm.your-clinic.com`。
+- [ ] `CORS_ORIGINS` 包含 `PUBLIC_ORIGIN`，且不保留示例占位值。
 - [ ] `ENCRYPTION_KEY` 已替换为 `openssl rand -hex 32` 生成的 64 位 hex 字符串。
 - [ ] `SESSION_TTL_HOURS` 是大于 0 的数字。
+- [ ] `BACKUP_MAX_AGE_HOURS` 是大于 0 的数字，通常保留 `48`。
+- [ ] 已执行 `npm run prepare:prod`，目录创建和写入检查通过。
 - [ ] 如服务器安装了 Node.js，可执行 `npm run check:prod-env` 并看到“生产环境检查通过”。
 - [ ] 如服务器安装了 Node.js，可执行 `npm run doctor:prod` 并确认没有失败项。
 - [ ] 即使服务器不安装 Node.js，CI 中的 `production-validation` 也应通过同一项检查。
 
-## 3. 域名和 HTTPS
+## 3. 外层反向代理
 
-- [ ] `docker/Caddyfile` 保持使用 `{$SITE_DOMAIN}` 和 `{$ACME_EMAIL}`，不再手写具体域名和邮箱。
-- [ ] `docker-compose.prod.yml` 已把 `.env` 注入给 Caddy。
-- [ ] `docker compose --env-file .env -f docker-compose.prod.yml config` 能成功输出合成后的配置。
-- [ ] Caddy 日志中没有 DNS、证书申请或端口占用错误。
+- [ ] 外层 Nginx、Caddy、面板或负载均衡把域名转发到 `http://127.0.0.1:18080`。
+- [ ] 外层反向代理传递 `Host`、`X-Forwarded-For`、`X-Forwarded-Proto`。
+- [ ] 外层健康检查路径使用 `http://127.0.0.1:18080/api/ready`，不是 `/health`。
+- [ ] 已确认 `/api/live` 仅表示进程存活，`/api/ready` 表示数据库、配置和初始化都已就绪，`/api/health` 只做旧探针兼容。
+- [ ] `docker compose --env-file .env config` 能成功输出合成后的配置。
+- [ ] 反向代理日志中没有证书、上游连接或超时错误。
 
 ## 4. 首次管理员初始化
 
@@ -41,13 +45,13 @@
 - [ ] 首次执行容器内初始化前，已构建后端镜像：
 
 ```bash
-docker compose -f docker-compose.prod.yml build backend
+docker compose build backend
 ```
 
 - [ ] 已执行交互式初始化：
 
 ```bash
-docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js
+docker compose run --rm --no-deps backend node init-admin.js
 ```
 
 - [ ] 门店编码由部署人员明确输入，例如 `clinic-city-001`，不是历史演示编码。
@@ -60,7 +64,7 @@ docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-a
 自动化部署可使用非交互模式，但必须显式提供真实变量：
 
 ```bash
-docker compose -f docker-compose.prod.yml run --rm --no-deps \
+docker compose run --rm --no-deps \
   -e INIT_ADMIN_NON_INTERACTIVE=1 \
   -e WORKSPACE_CODE=clinic-city-001 \
   -e CLINIC_NAME='某某康复中心' \
@@ -75,11 +79,19 @@ docker compose -f docker-compose.prod.yml run --rm --no-deps \
 - [ ] 已执行：
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d --build
+npm run deploy:prod
 ```
 
-- [ ] `docker compose -f docker-compose.prod.yml ps` 中 `backend`、`frontend`、`caddy`、`backup` 均为运行状态。
-- [ ] `backend` 健康检查通过，日志中没有生产环境空数据、数据库初始化或加密配置错误。
+- [ ] `deploy:prod` 已完成预检、备份、compose config、构建、启动、冒烟和 release 记录。
+- [ ] 已执行：
+
+```bash
+npm run status:prod
+```
+
+- [ ] `status:prod` 中 `/api/ready` 返回通过。
+- [ ] `docker compose ps` 中 `backend`、`frontend`、`backup` 均为运行状态。
+- [ ] `backend` `/ready` 健康检查通过，日志中没有生产环境空数据、数据库初始化或加密配置错误。
 - [ ] 浏览器可以通过 HTTPS 域名访问系统。
 - [ ] 刷新页面后登录状态仍然有效，说明 HttpOnly Cookie 会话恢复正常。
 
@@ -90,6 +102,9 @@ docker compose -f docker-compose.prod.yml up -d --build
 - [ ] `data/snapshots` 存在并可写。
 - [ ] `data/backups` 存在并可写。
 - [ ] `backup` 服务日志没有权限错误。
+- [ ] `data/backups/.backup-status.json` 存在，且 `lastSuccessAt` 晚于最近一次失败。
+- [ ] `backup` 容器 healthcheck 未因 `BACKUP_MAX_AGE_HOURS` 过期而失败。
+- [ ] `.dockerignore` 排除了 `data` 和 `backend/data`，避免数据库或备份进入镜像构建上下文。
 - [ ] 已执行一次手动备份演练：
 
 ```bash
@@ -97,8 +112,12 @@ npm run backup:prod
 ```
 
 - [ ] 如果系统尚未初始化，`npm run backup:prod` 会失败并提示没有可备份的数据文件。
+- [ ] 备份日志显示 SQLite 数据库通过原生 backup API 生成了一致性副本。
+- [ ] 备份状态文件记录了备份包路径、成功时间、失败信息和 `sqliteBackupUsed`。
 - [ ] 备份文件已经复制到服务器以外的位置。
 - [ ] 恢复流程已在测试环境演练过，不直接拿生产数据做第一次恢复实验。
+- [ ] 恢复脚本会拒绝绝对路径、`..` 和 `workspace/`、`snapshots/` 以外的 tar 条目。
+- [ ] 恢复脚本会在 staging 中执行 SQLite `PRAGMA integrity_check`，通过后才替换数据目录。
 - [ ] 恢复前会先停服务，并使用带确认参数的脚本：
 
 ```bash
@@ -127,6 +146,7 @@ npm.cmd run format:check
 npm.cmd run lint
 npm.cmd run test
 npm.cmd run check:prod-env
+npm.cmd run prepare:prod
 npm.cmd run doctor:prod
 
 cd frontend
@@ -140,7 +160,7 @@ GitHub Actions 应通过：
 - [ ] Backend lint / test。
 - [ ] Prettier check。
 - [ ] Playwright e2e。
-- [ ] Production env and Docker config。
+- [ ] Production Docker smoke：包含 `docker compose build`、非交互初始化管理员、`docker compose up -d`、`npm run smoke:prod` 和 `docker compose down -v`。
 
 如果 CI 失败，先修 CI，不要绕过上线门禁。
 

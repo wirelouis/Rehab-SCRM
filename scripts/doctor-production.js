@@ -7,8 +7,8 @@ const { spawnSync } = require("child_process");
 const root = path.resolve(__dirname, "..");
 const envArg = process.argv.find((arg) => !arg.startsWith("--") && arg !== process.argv[0] && arg !== process.argv[1]);
 const envPath = envArg ? path.resolve(root, envArg) : path.join(root, ".env");
-const composePath = path.join(root, "docker-compose.prod.yml");
-const caddyPath = path.join(root, "docker", "Caddyfile");
+const composePath = path.join(root, "docker-compose.yml");
+const dockerignorePath = path.join(root, ".dockerignore");
 const dataRoot = path.join(root, "data");
 
 const failures = [];
@@ -53,12 +53,23 @@ function ensureDir(dir) {
   pass(`目录存在：${path.relative(root, dir)}`);
 }
 
+function checkWritable(dir) {
+  const probe = path.join(dir, `.write-test-${process.pid}`);
+  try {
+    fs.writeFileSync(probe, "ok");
+    fs.rmSync(probe, { force: true });
+    pass(`目录可写：${path.relative(root, dir)}`);
+  } catch (err) {
+    fail(`目录不可写：${path.relative(root, dir)} (${err.message})`);
+  }
+}
+
 function commandExists(command, args = ["--version"]) {
   const result = spawnSync(command, args, { encoding: "utf-8" });
   return result.status === 0;
 }
 
-console.log("Rehab-SCRM 生产预检\n");
+console.log("Rehab-SCRM 单一 Compose 生产预检\n");
 
 const major = Number(process.versions.node.split(".")[0]);
 if (major >= 20) pass(`Node.js 版本满足要求：${process.version}`);
@@ -69,26 +80,37 @@ if (!fs.existsSync(envPath)) {
 } else {
   pass(`已找到环境变量文件：${path.relative(root, envPath) || ".env"}`);
   const env = parseEnv(fs.readFileSync(envPath, "utf-8"));
-  if (env.SITE_DOMAIN) pass(`SITE_DOMAIN 已填写：${env.SITE_DOMAIN}`);
-  if (env.ACME_EMAIL) pass(`ACME_EMAIL 已填写：${env.ACME_EMAIL}`);
+  if (env.PUBLIC_ORIGIN) pass(`PUBLIC_ORIGIN 已填写：${env.PUBLIC_ORIGIN}`);
+  if (env.APP_HOST_PORT) pass(`APP_HOST_PORT 已填写：${env.APP_HOST_PORT}`);
 }
 
-if (!fs.existsSync(composePath)) fail("未找到 docker-compose.prod.yml。");
-else pass("已找到 docker-compose.prod.yml。");
+if (!fs.existsSync(composePath)) fail("未找到 docker-compose.yml。");
+else pass("已找到 docker-compose.yml。");
 
-if (!fs.existsSync(caddyPath)) {
-  fail("未找到 docker/Caddyfile。");
+if (!fs.existsSync(dockerignorePath)) {
+  fail("未找到 .dockerignore。");
 } else {
-  const caddy = fs.readFileSync(caddyPath, "utf-8");
-  if (!caddy.includes("{$SITE_DOMAIN}")) fail("docker/Caddyfile 没有使用 {$SITE_DOMAIN}，生产域名无法由 .env 驱动。");
-  else pass("Caddy 站点域名已改为读取 SITE_DOMAIN。");
-  if (!caddy.includes("{$ACME_EMAIL}")) fail("docker/Caddyfile 没有使用 {$ACME_EMAIL}，证书通知邮箱无法由 .env 驱动。");
-  else pass("Caddy 证书邮箱已改为读取 ACME_EMAIL。");
+  const dockerignore = fs.readFileSync(dockerignorePath, "utf-8");
+  const ignored = new Set(
+    dockerignore
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+  );
+  if (!ignored.has("data")) fail(".dockerignore 必须排除 data，避免数据库和备份进入 Docker build context。");
+  else pass(".dockerignore 已排除 data。");
+  if (!ignored.has("backend/data")) fail(".dockerignore 必须排除 backend/data，避免本地开发数据进入后端镜像。");
+  else pass(".dockerignore 已排除 backend/data。");
 }
 
-for (const dir of ["workspace", "logs", "snapshots", "backups"]) {
-  ensureDir(path.join(dataRoot, dir));
+for (const dir of ["workspace", "logs", "snapshots", "backups", "releases"]) {
+  const full = path.join(dataRoot, dir);
+  ensureDir(full);
+  checkWritable(full);
 }
+const secretsDir = path.join(root, "secrets");
+ensureDir(secretsDir);
+checkWritable(secretsDir);
 
 if (fs.existsSync(envPath)) {
   const result = spawnSync(process.execPath, [path.join("scripts", "check-production-env.js"), envPath], {
@@ -99,10 +121,30 @@ if (fs.existsSync(envPath)) {
   else fail(`生产环境变量检查失败，请按提示修改 .env：\n${(result.stderr || result.stdout).trim()}`);
 }
 
+const backupStatusPath = path.join(dataRoot, "backups", ".backup-status.json");
+if (fs.existsSync(backupStatusPath)) {
+  try {
+    const status = JSON.parse(fs.readFileSync(backupStatusPath, "utf-8"));
+    if (status.lastSuccessAt) pass(`最近成功备份：${status.lastSuccessAt}`);
+    if (
+      status.lastFailureAt &&
+      (!status.lastSuccessAt || Date.parse(status.lastFailureAt) > Date.parse(status.lastSuccessAt))
+    ) {
+      warn(`最近一次备份失败：${status.error || "未知错误"}`);
+    }
+  } catch {
+    warn("备份状态文件不是有效 JSON：data/backups/.backup-status.json");
+  }
+} else {
+  warn("尚未发现备份状态文件。首次部署初始化后，请确认 backup 服务或 npm run backup:prod 已成功运行。");
+}
+
 if (!commandExists("docker")) {
   warn("未检测到 Docker CLI。只在纯脚本检查环境可以忽略；正式服务器必须安装 Docker 和 Docker Compose。");
+} else if (!commandExists("docker", ["compose", "version"])) {
+  warn("已检测到 Docker CLI，但 docker compose 不可用。请安装 Docker Compose V2。");
 } else {
-  pass("已检测到 Docker CLI。");
+  pass("已检测到 Docker CLI 和 Docker Compose。");
   const compose = spawnSync("docker", ["compose", "--env-file", envPath, "-f", composePath, "config"], {
     cwd: root,
     encoding: "utf-8",
@@ -129,7 +171,7 @@ if (passes.length > 0) {
 if (failures.length > 0) {
   console.error("预检失败：");
   failures.forEach((item) => console.error(`- ${item}`));
-  console.error("\n请先修复以上问题，再执行 docker compose -f docker-compose.prod.yml up -d --build。");
+  console.error("\n请先修复以上问题，再执行 docker compose up -d --build。");
   process.exit(1);
 }
 

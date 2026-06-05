@@ -7,7 +7,13 @@ import { test, expect, type Page } from "@playwright/test";
  * 登录表单的 API Base 填成页面同源(localhost:5173)，避免跨域预检。
  */
 
-const todayStr = new Date().toISOString().slice(0, 10);
+function localToday() {
+  const date = new Date();
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+const todayStr = localToday();
 
 const OWNER = {
   id: "e2e-user-owner",
@@ -91,6 +97,38 @@ function seedWorkspace() {
         ai: { insight: "", memberMessage: "", teamPlan: "", updatedAt: "" },
         followups: [],
       },
+      ...Array.from({ length: 25 }, (_, index) => ({
+        id: `c-extra-${index + 1}`,
+        name: `分页外客户 ${index + 1}`,
+        gender: "女",
+        age: 31,
+        phone: `139000000${String(index + 1).padStart(2, "0")}`,
+        source: "测试",
+        stage: "适应期",
+        status: "治疗中",
+        riskLevel: 2,
+        issue: "分页测试问题",
+        assessment: "",
+        goal: "分页测试目标",
+        contraindications: "",
+        nextFollowupDate: "",
+        nextTreatmentDate: "",
+        tags: ["分页"],
+        operationsOwnerId: "",
+        therapistId: "",
+        packageValue: 0,
+        expectedRenewalValue: 0,
+        renewalIntent: "未评估",
+        riskReason: "",
+        lastVisit: todayStr,
+        adherence: "中",
+        intentScore: 60,
+        summary: "",
+        memberMessage: "",
+        teamPlan: "",
+        ai: { insight: "", memberMessage: "", teamPlan: "", updatedAt: "" },
+        followups: [],
+      })),
     ],
     tasks: [
       {
@@ -142,6 +180,62 @@ async function mockBackend(page: Page) {
       return workspaceState.tasks.filter((task) => task.status === "open");
     }
     return workspaceState.tasks;
+  }
+
+  function taskCounts() {
+    return {
+      today: workspaceState.tasks.filter((task) => task.status === "open" && task.dueDate === todayStr).length,
+      week: workspaceState.tasks.filter((task) => task.status === "open" && task.dueDate >= todayStr).length,
+      overdue: workspaceState.tasks.filter((task) => task.status === "open" && task.dueDate < todayStr).length,
+      all: workspaceState.tasks.filter((task) => task.status === "open").length,
+      done: workspaceState.tasks.filter((task) => task.status === "done").length,
+    };
+  }
+
+  function workspaceOverview() {
+    const highRisk = workspaceState.customers.filter((customer) => customer.riskLevel >= 4);
+    const renewal = workspaceState.customers.filter(
+      (customer) => customer.status === "待续费" || ["有意向", "高意向", "观望中"].includes(customer.renewalIntent)
+    );
+    const stageDistribution = workspaceState.customers.reduce<Record<string, number>>((map, customer) => {
+      map[customer.stage] = (map[customer.stage] || 0) + 1;
+      return map;
+    }, {});
+    const counts = taskCounts();
+    return {
+      customers: {
+        total: workspaceState.customers.length,
+        highRiskCount: highRisk.length,
+        renewalCount: renewal.length,
+        focusCount: new Set([...highRisk, ...renewal].map((customer) => customer.id)).size,
+        followupDueCount: 0,
+        treatmentDueCount: 0,
+        staleFollowupCount: 0,
+        metrics: { count: workspaceState.customers.length, avgIntent: 60, highRiskPct: 0, avgStage: 36 },
+        stageDistribution,
+        recentTrend: [{ date: todayStr, label: todayStr.slice(5), value: workspaceState.customers.length }],
+        focus: {
+          highRisk: highRisk.slice(0, 6),
+          renewal: renewal.slice(0, 6),
+          followupDue: [],
+          treatmentDue: [],
+          staleFollowup: [],
+          operations: [...highRisk, ...renewal].slice(0, 6),
+          therapistTreatments: [],
+        },
+      },
+      tasks: {
+        openCount: counts.all,
+        doneCount: counts.done,
+        todayOpenCount: counts.today,
+        weekOpenCount: counts.week,
+        overdueOpenCount: counts.overdue,
+        today: workspaceState.tasks.filter((task) => task.status === "open" && task.dueDate === todayStr).slice(0, 6),
+        overdue: workspaceState.tasks.filter((task) => task.status === "open" && task.dueDate < todayStr).slice(0, 6),
+        upcoming: workspaceState.tasks.filter((task) => task.status === "open" && task.dueDate > todayStr).slice(0, 6),
+        completionByUser: [],
+      },
+    };
   }
 
   await page.route("**/auth/login", (route) => {
@@ -208,6 +302,13 @@ async function mockBackend(page: Page) {
       body: JSON.stringify({ onboarding: workspaceState.onboarding }),
     });
   });
+  await page.route("**/workspace/overview", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(workspaceOverview()),
+    })
+  );
   await page.route("**/workspace", (route) =>
     route.fulfill({
       status: 200,
@@ -250,6 +351,34 @@ async function mockBackend(page: Page) {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(pageResult(workspaceState.customers, new URL(route.request().url()))),
+    });
+  });
+  await page.route(/.*\/customers\/([^/?]+)$/, async (route) => {
+    const customerId =
+      route
+        .request()
+        .url()
+        .match(/\/customers\/([^/?]+)$/)?.[1] || "";
+    const index = workspaceState.customers.findIndex((item) => item.id === customerId);
+    if (index < 0) {
+      return route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "not_found" }),
+      });
+    }
+    if (route.request().method() === "PATCH") {
+      workspaceState.customers[index] = { ...workspaceState.customers[index], ...route.request().postDataJSON() };
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, customer: workspaceState.customers[index] }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ customer: workspaceState.customers[index] }),
     });
   });
   await page.route(/.*\/customers\/([^/]+)\/followups$/, async (route) => {
@@ -314,6 +443,13 @@ async function mockBackend(page: Page) {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(pageResult(workspaceState.activities, new URL(route.request().url()))),
+    })
+  );
+  await page.route(/.*\/tasks\/counts(?:\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(taskCounts()),
     })
   );
   await page.route(/.*\/tasks\/([^/]+)\/complete$/, (route) => {
@@ -396,4 +532,19 @@ test("核心流程：登录 → 新建客户 → 加跟进 → 完成任务", as
   await expect(page.getByText("种子任务-待完成")).toBeVisible();
   await page.getByRole("button", { name: /今日待处理\s*0/ }).click();
   await expect(page.getByText("种子任务-待完成")).toHaveCount(0);
+});
+
+test("直接打开不在当前列表页的客户详情会兜底加载", async ({ page }) => {
+  await page.addInitScript(() => localStorage.clear());
+  await mockBackend(page);
+
+  await page.goto("/");
+  await page.fill("#login-api", "http://localhost:5173");
+  await page.fill("#login-account", "e2e-owner");
+  await page.fill("#login-password", "e2e-owner-password");
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(/#\/dashboard/);
+
+  await page.goto("/#/customers/c-extra-25");
+  await expect(page.getByRole("heading", { name: "分页外客户 25", level: 1 })).toBeVisible();
 });

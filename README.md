@@ -6,21 +6,33 @@ Rehab-SCRM 是面向康复门店、康复治疗诊所和小型连锁机构的客
 
 ## 推荐部署方式
 
-正式使用请优先采用 Docker Compose 部署。这样前端、后端、数据库文件、HTTPS 反向代理和备份服务都由同一套配置管理，后续更新也更稳定。
+正式使用请优先采用 Docker Compose 部署。项目只保留一个 `docker-compose.yml`：它负责前端 nginx、后端、数据目录和备份服务；公网域名、HTTPS 证书和默认端口由服务器已有的 Nginx、Caddy、宝塔、1Panel 或云负载均衡处理。
+
+默认情况下，应用只监听宿主机本机端口 `127.0.0.1:18080`。外层反向代理把 `https://你的域名` 转发到 `http://127.0.0.1:18080`，浏览器仍然通过同源 `/api` 访问后端。
 
 本地 Windows 或 macOS 启动只建议用于开发、调试或试运行，放在本文后面的“本地调试”部分。
 
 ## 你需要准备什么
 
-| 准备项                   | 用途                             | 建议                                                    |
-| ------------------------ | -------------------------------- | ------------------------------------------------------- |
-| 一台 Linux 服务器        | 运行系统服务                     | Ubuntu、Debian、Rocky Linux 等常见发行版均可            |
-| 域名                     | 让门店人员通过浏览器访问系统     | 例如 `scrm.your-clinic.com`，并把 DNS 指向服务器公网 IP |
-| Docker 与 Docker Compose | 启动前端、后端、Caddy 和备份服务 | 建议使用 Docker 官方安装方式                            |
-| Git                      | 获取项目代码                     | 服务器上执行 `git clone`                                |
-| 一份安全密码             | 创建第一个老板/管理员账号        | 不要使用门店电话、生日或简单连续数字                    |
+| 准备项                   | 用途                           | 建议                                                    |
+| ------------------------ | ------------------------------ | ------------------------------------------------------- |
+| 一台 Linux 服务器        | 运行系统服务                   | Ubuntu、Debian、Rocky Linux 等常见发行版均可            |
+| 域名                     | 让门店人员通过浏览器访问系统   | 例如 `scrm.your-clinic.com`，并把 DNS 指向服务器公网 IP |
+| 外层反向代理             | 统一处理 HTTPS、证书和公网端口 | 使用已有 Nginx、Caddy、宝塔、1Panel 或云负载均衡        |
+| Docker 与 Docker Compose | 启动前端、后端和备份服务       | 建议使用 Docker 官方安装方式                            |
+| Git                      | 获取项目代码                   | 服务器上执行 `git clone`                                |
+| 一份安全密码             | 创建第一个老板/管理员账号      | 不要使用门店电话、生日或简单连续数字                    |
 
 Node.js 20 只在本地调试或运行辅助检查脚本时需要。生产容器里已经使用 Node 20 镜像。
+
+## 运行方式分层
+
+| 方式        | 入口                       | 访问方式                 | 适合场景                   |
+| ----------- | -------------------------- | ------------------------ | -------------------------- |
+| 本地调试    | `npm run dev`              | `http://localhost:5173`  | 开发、排查前后端代码       |
+| Docker 部署 | `docker-compose.yml`       | `http://localhost:18080` | 本机验证、容器化运行       |
+| 前置反代    | 外层 Nginx/Caddy → `18080` | `https://你的域名`       | 正式上线、证书、备份和域名 |
+| 直接高端口  | `APP_BIND_ADDRESS=0.0.0.0` | `http://服务器IP:18080`  | 临时内网或公网高端口访问   |
 
 ## 生产部署总览
 
@@ -30,10 +42,10 @@ Node.js 20 只在本地调试或运行辅助检查脚本时需要。生产容器
 
 1. 获取代码。
 2. 填写生产环境变量。
-3. 配置域名和 HTTPS。
-4. 创建第一个管理员。
-5. 启动服务。
-6. 登录并完成基础配置。
+3. 配置外层反向代理。
+4. 准备数据目录并创建第一个管理员。
+5. 执行生产发布脚本。
+6. 查看状态并登录完成基础配置。
 
 ## 1. 获取代码
 
@@ -45,7 +57,7 @@ git clone https://github.com/wirelouis/Rehab-SCRM.git rehab-scrm
 cd rehab-scrm
 ```
 
-成功后，你应该能看到 `docker-compose.prod.yml`、`docker/`、`backend/`、`frontend/` 等文件和目录。
+成功后，你应该能看到 `docker-compose.yml`、`docker/`、`backend/`、`frontend/` 等文件和目录。
 
 如果提示 `git: command not found`，说明服务器还没有安装 Git，请先通过系统包管理器安装，例如 Ubuntu/Debian 使用：
 
@@ -64,13 +76,17 @@ cp .env.example .env
 
 打开 `.env`，至少修改这些内容：
 
-| 变量                | 必须怎么填                                               | 为什么重要                     |
-| ------------------- | -------------------------------------------------------- | ------------------------------ |
-| `SITE_DOMAIN`       | 只填域名，例如 `scrm.your-clinic.com`，不要带 `https://` | Caddy 用它自动申请 HTTPS 证书  |
-| `ACME_EMAIL`        | 填机构负责人或运维邮箱                                   | 接收 Let's Encrypt 证书通知    |
-| `CORS_ORIGINS`      | 填你的正式访问地址，例如 `https://scrm.your-clinic.com`  | 后端只允许这个来源的浏览器访问 |
-| `ENCRYPTION_KEY`    | 填 64 位 hex 字符串                                      | 用于加密保存 AI API Key        |
-| `SESSION_TTL_HOURS` | 通常保留 `24`                                            | 控制登录有效期                 |
+| 变量                    | 必须怎么填                                                | 为什么重要                     |
+| ----------------------- | --------------------------------------------------------- | ------------------------------ |
+| `APP_BIND_ADDRESS`      | 默认 `127.0.0.1`；需要 IP 直连时改为 `0.0.0.0`            | 控制应用高端口是否暴露到公网   |
+| `APP_HOST_PORT`         | 默认 `18080`                                              | 外层反代转发到这个宿主机端口   |
+| `APP_UID` / `APP_GID`   | Linux 上填部署用户的 `id -u` / `id -g`                    | 让非 root 容器能写入 `./data`  |
+| `PUBLIC_ORIGIN`         | 填浏览器最终访问地址，例如 `https://scrm.your-clinic.com` | 用于部署检查和排查             |
+| `CORS_ORIGINS`          | 通常与 `PUBLIC_ORIGIN` 一致                               | 后端只允许这个来源的浏览器访问 |
+| `ENCRYPTION_KEY`        | 填 64 位 hex 字符串                                       | 用于加密保存 AI API Key        |
+| `SESSION_TTL_HOURS`     | 通常保留 `24`                                             | 控制登录有效期                 |
+| `BACKUP_RETENTION_DAYS` | 通常保留 `7`                                              | 控制自动备份保留天数           |
+| `BACKUP_MAX_AGE_HOURS`  | 通常保留 `48`                                             | 判断最近成功备份是否过期       |
 
 生成 `ENCRYPTION_KEY`：
 
@@ -90,7 +106,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 npm run check:prod-env
 ```
 
-成功时会看到“生产环境检查通过”。如果提示 `your-domain.com`、`ENCRYPTION_KEY` 占位值或 localhost，请回到 `.env` 按提示修改。
+成功时会看到“生产环境检查通过”。如果提示 `your-clinic.com`、`ENCRYPTION_KEY` 占位值或 localhost，请回到 `.env` 按提示修改。
 
 更完整的生产预检可以运行：
 
@@ -98,43 +114,114 @@ npm run check:prod-env
 npm run doctor:prod
 ```
 
-它会检查 `.env`、域名、CORS、Caddy 环境变量、数据目录、备份目录、Node 版本以及 Docker Compose 配置。失败信息会尽量说明“哪里错了”和“应该怎么改”。
+它会检查 `.env`、访问地址、CORS、数据目录、备份目录、`.dockerignore`、Node 版本以及 Docker Compose 配置。失败信息会尽量说明“哪里错了”和“应该怎么改”。
 
 这一步是推荐检查项，不是 Docker 启动前置条件。只安装 Docker 的生产服务器也可以继续后续步骤；GitHub Actions 会在发布前执行同一项检查。
 
-## 3. 配置域名和 HTTPS
+正式部署前建议先准备数据目录并检查写入权限：
 
-项目使用 Caddy 自动申请 HTTPS 证书。正式部署时不要直接修改 `docker/Caddyfile`，只需要在 `.env` 中填写：
-
-```dotenv
-SITE_DOMAIN=scrm.your-clinic.com
-ACME_EMAIL=admin@your-clinic.com
+```bash
+npm run prepare:prod
 ```
 
-保存后，确认域名 DNS 已经指向这台服务器。否则 Caddy 无法申请证书，浏览器也无法访问。
+如果服务器不安装 Node.js，也可以手动创建 `data/workspace`、`data/logs`、`data/snapshots`、`data/backups`、`data/releases` 和 `secrets`，并确保 `.env` 中的 `APP_UID`/`APP_GID` 对这些目录有写权限。
+
+## 3. 配置外层反向代理
+
+Compose 内部不再抢占公网 `80` 或 `443`。正式部署时，让服务器已有反向代理把你的域名转发到应用入口：
+
+```text
+http://127.0.0.1:18080
+```
+
+Nginx 示例：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name scrm.your-clinic.com;
+
+    ssl_certificate /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:18080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+server {
+    listen 80;
+    server_name scrm.your-clinic.com;
+    return 301 https://$host$request_uri;
+}
+```
+
+Caddy 示例：
+
+```caddyfile
+scrm.your-clinic.com {
+    reverse_proxy 127.0.0.1:18080
+}
+```
+
+宝塔、1Panel 或云负载均衡里也按同一个原则配置：公网域名负责 HTTPS，转发目标填 `http://127.0.0.1:18080`，并传递 `Host`、`X-Forwarded-For`、`X-Forwarded-Proto`。外层是 HTTPS 时，后端会根据 `X-Forwarded-Proto: https` 给登录 Cookie 加 `Secure`；直接 HTTP 高端口访问时不会误加。
+
+如果外层反向代理或负载均衡需要健康检查，检查路径使用：
+
+```text
+http://127.0.0.1:18080/api/ready
+```
+
+不要把外层健康检查配置成 `/health`。前端 nginx 只把 `/api/*` 转发到后端，`/health` 会落到前端 SPA。
+
+后端健康路径分层如下：
+
+- `/api/live` 只表示后端进程存活。
+- `/api/ready` 检查数据库可读、生产关键配置有效、系统已完成首次初始化。
+- `/api/health` 仅保留兼容旧探针，不返回门店编码、数据摘要或 readiness 细节。
+
+如果只是内网或公网高端口临时访问，可以在 `.env` 中改成：
+
+```dotenv
+APP_BIND_ADDRESS=0.0.0.0
+PUBLIC_ORIGIN=http://服务器IP:18080
+CORS_ORIGINS=http://服务器IP:18080
+```
+
+直连模式只建议用于临时验证或可信内网。公网长期运行请使用外层反向代理，并把 `APP_BIND_ADDRESS` 保持为 `127.0.0.1`。
 
 启动前可以先验证 Docker Compose 配置：
 
 ```bash
-docker compose --env-file .env -f docker-compose.prod.yml config
+docker compose --env-file .env config
 ```
 
 如果命令能输出完整配置且没有报错，说明 compose 文件、环境变量文件和基础语法都能被 Docker 识别。
 
-## 4. 创建第一个管理员
+## 4. 准备数据目录并创建第一个管理员
 
 生产环境空数据不能直接启动。你必须先创建第一个“老板/管理员（owner）”账号。这个账号拥有用户管理、权限配置、系统设置等最高权限。
+
+先确保数据目录存在且可写：
+
+```bash
+npm run prepare:prod
+```
 
 第一次部署时，先构建后端镜像：
 
 ```bash
-docker compose -f docker-compose.prod.yml build backend
+docker compose build backend
 ```
 
 交互式初始化：
 
 ```bash
-docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js
+docker compose run --rm --no-deps backend node init-admin.js
 ```
 
 脚本会依次询问：
@@ -151,7 +238,7 @@ docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-a
 自动化部署可以使用非交互模式：
 
 ```bash
-docker compose -f docker-compose.prod.yml run --rm --no-deps \
+docker compose run --rm --no-deps \
   -e INIT_ADMIN_NON_INTERACTIVE=1 \
   -e WORKSPACE_CODE=clinic-shanghai-001 \
   -e CLINIC_NAME='某某康复中心' \
@@ -163,27 +250,40 @@ docker compose -f docker-compose.prod.yml run --rm --no-deps \
 
 如果脚本提示“已经存在用户”，说明系统已经初始化过。不要直接删除数据目录，先确认备份策略。
 
-## 5. 启动服务
+## 5. 执行生产发布
 
-执行：
-
-```bash
-docker compose -f docker-compose.prod.yml up -d --build
-```
-
-成功后查看服务状态：
+推荐使用发布脚本启动或更新生产栈：
 
 ```bash
-docker compose -f docker-compose.prod.yml ps
+npm run deploy:prod
 ```
 
-你应该看到 `frontend`、`backend`、`caddy`、`backup` 都处于运行状态。`backend` 健康检查通过后，前端才会对外服务。
+它会依次执行生产目录检查、环境变量检查、生产预检、备份、`docker compose config`、镜像构建、启动服务、冒烟检查，并把当前发布信息写入 `data/releases/current.json`。
+
+如果你正在初始化一个全新环境，必须先完成上一节的管理员初始化。`deploy:prod` 会在启动前备份现有数据；空数据目录会被视为异常，避免生成没有业务价值的空备份。
+
+发布后查看状态：
+
+```bash
+npm run status:prod
+```
+
+输出会包含 compose 状态、`/api/ready` 响应、当前 release、最近备份状态、数据盘剩余空间和最近后端错误摘要。
+
+你也可以直接查看 compose 状态：
+
+```bash
+docker compose ps
+```
+
+你应该看到 `frontend`、`backend`、`backup` 都处于运行状态。`backend` 的健康检查使用 `/ready`，只有数据库、配置和首次初始化都满足时才会通过。
 
 如果某个服务反复重启，先看日志：
 
 ```bash
-docker compose -f docker-compose.prod.yml logs -f backend
-docker compose -f docker-compose.prod.yml logs -f caddy
+docker compose logs -f backend
+docker compose logs -f frontend
+docker compose logs -f backup
 ```
 
 ## 6. 首次登录
@@ -192,6 +292,12 @@ docker compose -f docker-compose.prod.yml logs -f caddy
 
 ```text
 https://scrm.your-clinic.com
+```
+
+本机验证可以访问：
+
+```text
+http://localhost:18080
 ```
 
 使用刚才创建的管理员账号和密码登录。登录页不会显示快速登录、演示账号或密码提示。
@@ -218,7 +324,9 @@ https://scrm.your-clinic.com
 | `./data/snapshots` | `/app/data/snapshots` | 应用快照                  |
 | `./data/backups`   | `/backups`            | 每日压缩备份              |
 
-`backup` 服务会每天把 `workspace` 和 `snapshots` 打包到 `data/backups`，默认保留 7 天。
+`backup` 服务会每天先用 SQLite 原生备份 API 生成一致性的 `workspace.db` 副本，再把 `workspace` 和 `snapshots` 打包到 `data/backups`，默认保留 7 天。这样后端运行在 WAL 模式时，也不会直接压缩正在写入的数据库文件。
+
+每次备份尝试都会写入 `data/backups/.backup-status.json`，记录最近尝试时间、最近成功/失败时间、备份包路径、错误信息和是否使用 SQLite 原生备份。`backup` 容器的 healthcheck 会根据 `BACKUP_MAX_AGE_HOURS` 判断最近成功备份是否过期。
 
 手动备份：
 
@@ -226,17 +334,17 @@ https://scrm.your-clinic.com
 npm run backup:prod
 ```
 
-脚本会把 `data/workspace` 和 `data/snapshots` 打包到 `data/backups`，并提示备份文件路径。重要备份请同步到服务器以外的位置。
+脚本和自动备份服务使用同一套逻辑：先生成一致性的 SQLite 副本，再把 `data/workspace` 和 `data/snapshots` 打包到 `data/backups`，并提示备份文件路径。重要备份请同步到服务器以外的位置。
 
 如果系统尚未初始化、数据目录里没有任何内容，脚本会直接失败，避免生成看似成功但没有实际数据的空备份。
 
 恢复前请先停服务：
 
 ```bash
-docker compose -f docker-compose.prod.yml down
+docker compose down
 ```
 
-然后执行恢复。恢复脚本必须追加 `--confirm`，并会先把当前 `workspace` 和 `snapshots` 复制到 `data/pre-restore-时间戳`：
+然后执行恢复。恢复脚本必须追加 `--confirm`，并会先校验压缩包内容，只允许 `workspace/` 和 `snapshots/`，拒绝绝对路径、`..` 和其他异常条目。恢复时会先解压到 staging；如果发现 `workspace.db`，会执行 SQLite `PRAGMA integrity_check`，通过后才替换当前数据目录。替换前，当前 `workspace` 和 `snapshots` 会复制到 `data/pre-restore-时间戳`：
 
 ```bash
 npm run restore:prod -- data/backups/rehab-scrm-20260605-120000.tar.gz --confirm
@@ -245,49 +353,56 @@ npm run restore:prod -- data/backups/rehab-scrm-20260605-120000.tar.gz --confirm
 恢复后重新启动：
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d
+docker compose up -d
 ```
 
 ## 8. 更新系统
 
-更新前先备份：
-
-```bash
-npm run backup:prod
-```
-
-拉取新代码并重建：
+推荐更新流程：
 
 ```bash
 git pull
-npm run doctor:prod
-docker compose -f docker-compose.prod.yml up -d --build
+npm run deploy:prod
+npm run status:prod
 ```
 
-更新后检查：
+如果你只想手动拆开执行，也可以先备份、再预检和重建：
 
 ```bash
-docker compose -f docker-compose.prod.yml ps
-docker compose -f docker-compose.prod.yml logs --tail=100 backend
+npm run backup:prod
+npm run doctor:prod
+docker compose up -d --build
+```
+
+更新后也建议查看：
+
+```bash
+docker compose ps
+docker compose logs --tail=100 backend
 ```
 
 ## 部署完成检查清单
 
-- [ ] 域名已经解析到服务器公网 IP。
-- [ ] `.env` 中 `SITE_DOMAIN` 是真实域名，且不带 `https://`。
-- [ ] `.env` 中 `ACME_EMAIL` 是真实邮箱。
-- [ ] `.env` 中 `CORS_ORIGINS` 是真实 HTTPS 域名。
+- [ ] 域名已经解析到外层反向代理所在服务器。
+- [ ] 外层反向代理已经转发到 `http://127.0.0.1:18080`。
+- [ ] 外层健康检查使用 `http://127.0.0.1:18080/api/ready`。
+- [ ] `.env` 中 `PUBLIC_ORIGIN` 是浏览器最终访问地址。
+- [ ] `.env` 中 `CORS_ORIGINS` 包含 `PUBLIC_ORIGIN`。
 - [ ] `.env` 中 `ENCRYPTION_KEY` 已替换为 64 位 hex 字符串。
+- [ ] `.env` 中 `APP_UID`/`APP_GID` 对 `data/*` 目录有写权限。
+- [ ] `npm run prepare:prod` 已成功完成。
 - [ ] `npm run doctor:prod` 没有失败项。
-- [ ] `docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js` 已成功创建第一个管理员。
-- [ ] `docker compose -f docker-compose.prod.yml ps` 中服务都在运行。
+- [ ] `docker compose run --rm --no-deps backend node init-admin.js` 已成功创建第一个管理员。
+- [ ] `npm run deploy:prod` 已成功完成。
+- [ ] `npm run status:prod` 显示 `/api/ready` 通过。
+- [ ] `docker compose ps` 中服务都在运行。
 - [ ] 浏览器可以访问 HTTPS 地址。
 - [ ] 管理员可以登录，刷新页面后会话仍有效。
 - [ ] 登录页没有快速登录、演示账号或密码提示。
 - [ ] 工作台“基础配置向导”可见，并能按步骤进入对应页面。
 - [ ] 已在“系统设置”点击“确认角色权限已检查”。
 - [ ] 可以创建用户、客户和任务。
-- [ ] `data/backups` 目录存在，备份服务没有报错。
+- [ ] `data/backups/.backup-status.json` 显示最近成功备份，备份服务没有报错。
 
 ## 本地调试
 
@@ -355,8 +470,10 @@ npm.cmd run dev
 
 ```bash
 npm run check:prod-env
+npm run prepare:prod
 npm run doctor:prod
 npm run backup:prod
+npm run status:prod
 npm run format:check
 npm run lint
 npm run test
@@ -392,7 +509,7 @@ npm run test:e2e -- --timeout=60000 --reporter=line
 最常见原因是生产数据为空但还没有初始化管理员。运行：
 
 ```bash
-docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js
+docker compose run --rm --no-deps backend node init-admin.js
 ```
 
 如果提示已经存在用户，请查看后端日志，不要重复初始化。
@@ -402,9 +519,11 @@ docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-a
 依次检查：
 
 - 域名 DNS 是否指向服务器公网 IP。
-- 服务器安全组或防火墙是否开放 80 和 443。
-- `docker compose -f docker-compose.prod.yml ps` 中 `caddy` 是否运行。
-- `docker compose -f docker-compose.prod.yml logs -f caddy` 是否有证书申请失败。
+- 外层反向代理是否已经配置 HTTPS 证书。
+- 外层反向代理是否转发到 `http://127.0.0.1:18080`。
+- 外层健康检查是否使用 `/api/ready`。
+- 外层反向代理是否传递 `Host`、`X-Forwarded-For`、`X-Forwarded-Proto`。
+- `docker compose ps` 中 `frontend`、`backend`、`backup` 是否运行。
 
 ### 登录失败
 
@@ -419,12 +538,18 @@ docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-a
 生产环境必须配置有效的 64 位 hex `ENCRYPTION_KEY`。修改 `.env` 后重启后端：
 
 ```bash
-docker compose -f docker-compose.prod.yml restart backend
+docker compose restart backend
 ```
 
 ### Docker 端口冲突
 
-如果 80 或 443 已被其他服务占用，`caddy` 会启动失败。先查看占用服务，停掉冲突进程，或把 Caddy 放到已有反向代理后面。
+Docker 默认使用 `APP_HOST_PORT=18080`，并只绑定 `127.0.0.1`。如果端口被占用，改 `.env` 后重新执行：
+
+```bash
+docker compose up -d --build
+```
+
+如果需要让服务器 IP 或局域网直接访问，把 `.env` 改为 `APP_BIND_ADDRESS=0.0.0.0`，并确认防火墙只开放给可信网络。公网长期使用时应放回外层反向代理后面，避免任何客户端直接伪造代理头。
 
 ### 需要重新初始化
 

@@ -37,8 +37,13 @@ function findByAccount(account, opts = {}) {
   return row ? mapRow(row) : null;
 }
 
-function findAll(filters = {}) {
-  const db = getDb();
+function pageParams(page, pageSize) {
+  const p = Math.max(1, Number(page) || 1);
+  const ps = Math.min(100, Math.max(1, Number(pageSize) || 20));
+  return { page: p, pageSize: ps, offset: (p - 1) * ps };
+}
+
+function buildWhere(filters = {}) {
   const conditions = ["deleted_at IS NULL"];
   const params = [];
 
@@ -46,10 +51,32 @@ function findAll(filters = {}) {
     conditions.push("role = ?");
     params.push(filters.role);
   }
+  if (filters.search) {
+    conditions.push("(account LIKE ? OR name LIKE ? OR title LIKE ?)");
+    const pattern = `%${filters.search}%`;
+    params.push(pattern, pattern, pattern);
+  }
 
-  const sql = `SELECT * FROM users WHERE ${conditions.join(" AND ")} ORDER BY created_at ASC`;
+  return { where: conditions.join(" AND "), params };
+}
+
+function findAll(filters = {}) {
+  const db = getDb();
+  const { where, params } = buildWhere(filters);
+  const sql = `SELECT * FROM users WHERE ${where} ORDER BY created_at ASC`;
   const rows = db.prepare(sql).all(...params);
   return rows.map(mapRow);
+}
+
+function findPage(filters = {}, page, pageSize) {
+  const db = getDb();
+  const { page: p, pageSize: ps, offset } = pageParams(page, pageSize);
+  const { where, params } = buildWhere(filters);
+  const total = db.prepare(`SELECT COUNT(*) AS count FROM users WHERE ${where}`).get(...params).count;
+  const rows = db
+    .prepare(`SELECT * FROM users WHERE ${where} ORDER BY created_at ASC LIMIT ? OFFSET ?`)
+    .all(...params, ps, offset);
+  return { items: rows.map(mapRow), total, page: p, pageSize: ps };
 }
 
 function update(id, data) {
@@ -115,6 +142,7 @@ module.exports = {
   findById,
   findByAccount,
   findAll,
+  findPage,
   update,
   softDelete,
   restore,

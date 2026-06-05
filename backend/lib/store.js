@@ -327,10 +327,10 @@ function loadFromDatabase() {
         };
 
     // 2. 读取 users
-    workspace.users = database.prepare("SELECT * FROM users ORDER BY created_at").all();
+    workspace.users = database.prepare("SELECT * FROM users WHERE deleted_at IS NULL ORDER BY created_at").all();
 
     // 3. 读取 customers（反序列化 JSON 列）
-    const customerRows = database.prepare("SELECT * FROM customers ORDER BY created_at").all();
+    const customerRows = database.prepare("SELECT * FROM customers WHERE deleted_at IS NULL ORDER BY created_at").all();
     workspace.customers = customerRows.map((c) => ({
       id: c.id,
       name: c.name,
@@ -365,7 +365,7 @@ function loadFromDatabase() {
     }));
 
     // 4. 读取 tasks
-    const taskRows = database.prepare("SELECT * FROM tasks ORDER BY created_at").all();
+    const taskRows = database.prepare("SELECT * FROM tasks WHERE deleted_at IS NULL ORDER BY created_at").all();
     workspace.tasks = taskRows.map((t) => ({
       id: t.id,
       customerId: t.customer_id || "",
@@ -383,7 +383,7 @@ function loadFromDatabase() {
     }));
 
     // 5. 读取 activities
-    const activityRows = database.prepare("SELECT * FROM activities ORDER BY date DESC").all();
+    const activityRows = database.prepare("SELECT * FROM activities WHERE deleted_at IS NULL ORDER BY date DESC").all();
     workspace.activities = activityRows.map((a) => ({
       id: a.id,
       date: a.date,

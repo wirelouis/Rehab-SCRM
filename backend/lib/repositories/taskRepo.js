@@ -43,8 +43,13 @@ function findById(id, opts = {}) {
   return row ? mapRow(row) : null;
 }
 
-function findAll(filters = {}) {
-  const db = getDb();
+function pageParams(page, pageSize) {
+  const p = Math.max(1, Number(page) || 1);
+  const ps = Math.min(100, Math.max(1, Number(pageSize) || 20));
+  return { page: p, pageSize: ps, offset: (p - 1) * ps };
+}
+
+function buildWhere(filters = {}) {
   const conditions = ["deleted_at IS NULL"];
   const params = [];
 
@@ -72,15 +77,48 @@ function findAll(filters = {}) {
     conditions.push("priority = ?");
     params.push(filters.priority);
   }
+  if (filters.dueDate) {
+    conditions.push("due_date = ?");
+    params.push(filters.dueDate);
+  }
+  if (filters.dueDateFrom) {
+    conditions.push("due_date >= ?");
+    params.push(filters.dueDateFrom);
+  }
+  if (filters.dueDateTo) {
+    conditions.push("due_date <= ?");
+    params.push(filters.dueDateTo);
+  }
+  if (filters.dueBefore) {
+    conditions.push("due_date < ?");
+    params.push(filters.dueBefore);
+  }
   if (filters.search) {
     conditions.push("(title LIKE ? OR note LIKE ? OR type LIKE ?)");
     const pattern = `%${filters.search}%`;
     params.push(pattern, pattern, pattern);
   }
 
-  const sql = `SELECT * FROM tasks WHERE ${conditions.join(" AND ")} ORDER BY due_date ASC, created_at DESC`;
+  return { where: conditions.join(" AND "), params };
+}
+
+function findAll(filters = {}) {
+  const db = getDb();
+  const { where, params } = buildWhere(filters);
+  const sql = `SELECT * FROM tasks WHERE ${where} ORDER BY due_date ASC, created_at DESC`;
   const rows = db.prepare(sql).all(...params);
   return rows.map(mapRow);
+}
+
+function findPage(filters = {}, page, pageSize) {
+  const db = getDb();
+  const { page: p, pageSize: ps, offset } = pageParams(page, pageSize);
+  const { where, params } = buildWhere(filters);
+  const total = db.prepare(`SELECT COUNT(*) AS count FROM tasks WHERE ${where}`).get(...params).count;
+  const rows = db
+    .prepare(`SELECT * FROM tasks WHERE ${where} ORDER BY due_date ASC, created_at DESC LIMIT ? OFFSET ?`)
+    .all(...params, ps, offset);
+  return { items: rows.map(mapRow), total, page: p, pageSize: ps };
 }
 
 function update(id, data) {
@@ -215,6 +253,7 @@ module.exports = {
   create,
   findById,
   findAll,
+  findPage,
   update,
   softDelete,
   restore,

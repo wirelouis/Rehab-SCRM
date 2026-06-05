@@ -322,7 +322,7 @@ function printSuccess(workspace, account) {
   console.log(`管理员账号：${account.trim()}`);
   console.log(`数据文件：${DATA_FILE}`);
   console.log("\n下一步：");
-  console.log("1. 启动服务：生产环境通常运行 docker compose -f docker-compose.prod.yml up -d --build");
+  console.log("1. 启动服务：生产环境通常运行 docker compose up -d --build");
   console.log("2. 打开系统：访问你在部署时配置的域名；本地调试默认访问 http://127.0.0.1:5173");
   console.log(`3. 使用管理员账号 ${account.trim()} 登录。密码不会再次显示，请妥善保管。`);
   console.log("4. 登录后进入工作台，按“基础配置向导”完成机构信息、团队账号、角色权限、客户和任务配置。");

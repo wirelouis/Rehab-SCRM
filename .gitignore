@@ -17,6 +17,7 @@ backend/data/*
 
 # Production Docker data, logs, snapshots, and backups
 data/
+secrets/
 
 # Husky internals (the hooks themselves are tracked)
 .husky/_/

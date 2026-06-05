@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useWorkspaceStore } from "@/stores/workspace";
-import { permissionCatalog, roleMeta, type Role } from "@/lib/seeds";
+import { permissionCatalog, roleMeta, stageOptions, stageRate, type Role } from "@/lib/seeds";
 import { summaryMetrics, stageFunnel, recentTrend, taskCompletionByUser } from "@/lib/analytics";
 import MetricCard from "@/components/common/MetricCard.vue";
 import BarChart from "@/components/common/BarChart.vue";
@@ -13,10 +13,26 @@ import Pill from "@/components/common/Pill.vue";
 
 const workspace = useWorkspaceStore();
 
-const metrics = computed(() => summaryMetrics(workspace.customers));
-const funnel = computed(() => stageFunnel(workspace.customers));
-const trend = computed(() => recentTrend(workspace.customers, 30));
-const completion = computed(() => taskCompletionByUser(workspace.tasks, workspace.users));
+const metrics = computed(() =>
+  workspace.sync.backendConnected ? workspace.customerOverview.metrics : summaryMetrics(workspace.customers)
+);
+const funnel = computed(() =>
+  workspace.sync.backendConnected
+    ? stageOptions.map((stage) => ({
+        stage,
+        count: workspace.customerOverview.stageDistribution[stage] || 0,
+        rate: stageRate(stage),
+      }))
+    : stageFunnel(workspace.customers)
+);
+const trend = computed(() =>
+  workspace.sync.backendConnected ? workspace.customerOverview.recentTrend : recentTrend(workspace.customers, 30)
+);
+const completion = computed(() =>
+  workspace.sync.backendConnected
+    ? workspace.taskOverview.completionByUser
+    : taskCompletionByUser(workspace.tasks, workspace.users)
+);
 
 const funnelLabels = computed(() => funnel.value.map((f) => f.stage));
 const funnelValues = computed(() => funnel.value.map((f) => f.count));

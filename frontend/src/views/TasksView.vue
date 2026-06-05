@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import { computed, reactive, ref, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import { useDebounceFn } from "@vueuse/core";
 import {
   CheckCircle2,
   ExternalLink,
@@ -53,6 +54,7 @@ const editingTaskId = ref("");
 const refreshSeq = ref(0);
 const remoteRefreshing = ref(false);
 const lastRefreshedAt = ref("");
+let suppressNextPageRefresh = false;
 const remoteTaskCounts = ref<Record<FilterKey, number>>({
   today: 0,
   week: 0,
@@ -85,13 +87,20 @@ onMounted(() => {
   if (route.query.action === "new") openNewTask();
 });
 
-const filterKeys: FilterKey[] = ["today", "week", "overdue", "all", "done"];
-
-function taskQueryFor(nextFilter: FilterKey, countOnly = false): workspaceApi.TaskListParams {
+function taskQueryFor(nextFilter: FilterKey): workspaceApi.TaskListParams {
   return {
-    page: countOnly ? 1 : page.value,
-    pageSize: countOnly ? 1 : pageSize,
+    page: page.value,
+    pageSize,
     filter: nextFilter === "all" ? "open" : nextFilter,
+    search: search.value.trim(),
+    customerId: customerFilter.value,
+    type: typeFilter.value,
+    assignedUserId: assignedUserFilter.value,
+  };
+}
+
+function taskCountQuery(): Omit<workspaceApi.TaskListParams, "page" | "pageSize" | "filter" | "status"> {
+  return {
     search: search.value.trim(),
     customerId: customerFilter.value,
     type: typeFilter.value,
@@ -105,13 +114,7 @@ async function loadRemoteTasks() {
 }
 
 async function fetchRemoteTaskCounts() {
-  const entries = await Promise.all(
-    filterKeys.map(async (key) => {
-      const result = await workspaceApi.listTasks(taskQueryFor(key, true));
-      return [key, result.total] as const;
-    })
-  );
-  return Object.fromEntries(entries) as Record<FilterKey, number>;
+  return workspaceApi.countTasks(taskCountQuery());
 }
 
 async function refreshRemoteTasks() {
@@ -134,6 +137,8 @@ async function refreshRemoteTasks() {
     if (seq === refreshSeq.value) remoteRefreshing.value = false;
   }
 }
+
+const debouncedRefreshRemoteTasks = useDebounceFn(refreshRemoteTasks, 300);
 
 const filters: { key: FilterKey; label: string; getCount: () => number }[] = [
   { key: "today", label: "今日待处理", getCount: () => workspace.todayTasks.length },
@@ -197,7 +202,7 @@ const totalTasks = computed(() =>
 );
 const totalPages = computed(() => Math.max(1, Math.ceil(totalTasks.value / pageSize)));
 const visibleTasks = computed(() => {
-  if (workspace.sync.backendConnected) return activeFilteredTasks.value;
+  if (workspace.sync.backendConnected) return workspace.tasks;
   const start = (page.value - 1) * pageSize;
   return activeFilteredTasks.value.slice(start, start + pageSize);
 });
@@ -245,16 +250,29 @@ const allSelected = computed(
   () => selectableIds.value.length > 0 && selected.value.length === selectableIds.value.length
 );
 
-watch([filter, search, customerFilter, typeFilter, assignedUserFilter], () => {
+function resetPageForRemoteRefresh() {
+  if (page.value === 1) return false;
+  suppressNextPageRefresh = true;
+  page.value = 1;
+  return true;
+}
+
+watch([filter, customerFilter, typeFilter, assignedUserFilter], () => {
   selected.value = [];
-  if (page.value !== 1) {
-    page.value = 1;
-    return;
-  }
+  resetPageForRemoteRefresh();
   void refreshRemoteTasks();
+});
+watch(search, () => {
+  selected.value = [];
+  resetPageForRemoteRefresh();
+  void debouncedRefreshRemoteTasks();
 });
 watch(page, () => {
   selected.value = [];
+  if (suppressNextPageRefresh) {
+    suppressNextPageRefresh = false;
+    return;
+  }
   void refreshRemoteTasks();
 });
 watch(drawerOpen, (open) => {

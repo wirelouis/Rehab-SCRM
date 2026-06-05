@@ -148,6 +148,7 @@ export const defaultRolePermissions: Record<Role, string[]> = {
     "rehab.feedback",
     "plan.manage",
     "customer_detail.view",
+    "tasks.execute",
     "settings.view",
   ],
 };

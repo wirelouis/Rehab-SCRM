@@ -38,11 +38,27 @@ function sendJson(res, statusCode, payload, req) {
 function readJson(req, maxBytes = 5 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let body = "";
+    let settled = false;
+
+    function fail(code, message, statusCode) {
+      if (settled) return;
+      settled = true;
+      const err = new Error(message);
+      err.code = code;
+      err.statusCode = statusCode;
+      reject(err);
+    }
+
     req.on("data", (chunk) => {
+      if (settled) return;
       body += chunk;
-      if (body.length > maxBytes) reject(new Error("payload_too_large"));
+      if (Buffer.byteLength(body, "utf8") > maxBytes) {
+        fail("payload_too_large", "请求体过大", 413);
+      }
     });
     req.on("end", () => {
+      if (settled) return;
+      settled = true;
       if (!body) {
         resolve({});
         return;
@@ -50,10 +66,16 @@ function readJson(req, maxBytes = 5 * 1024 * 1024) {
       try {
         resolve(JSON.parse(body));
       } catch (e) {
+        e.code = "invalid_json";
+        e.statusCode = 400;
         reject(e);
       }
     });
-    req.on("error", reject);
+    req.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
   });
 }
 
@@ -130,7 +152,13 @@ function createRouter() {
       await match.handler(ctx);
     } catch (err) {
       if (!res.headersSent) {
-        sendJson(res, 500, { error: "server_error", message: String(err.message || err) }, req);
+        if (err && err.code === "payload_too_large") {
+          sendJson(res, 413, { error: "payload_too_large", message: "请求体过大" }, req);
+        } else if (err && (err.code === "invalid_json" || err instanceof SyntaxError)) {
+          sendJson(res, 400, { error: "bad_json", message: "请求体不是有效 JSON" }, req);
+        } else {
+          sendJson(res, 500, { error: "server_error", message: String(err.message || err) }, req);
+        }
       }
     }
     requestLog(req.method, url.pathname, res.statusCode || 200, Date.now() - start);
