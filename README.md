@@ -64,11 +64,13 @@ cp .env.example .env
 
 打开 `.env`，至少修改这些内容：
 
-| 变量                | 必须怎么填                                              | 为什么重要                     |
-| ------------------- | ------------------------------------------------------- | ------------------------------ |
-| `CORS_ORIGINS`      | 填你的正式访问地址，例如 `https://scrm.your-clinic.com` | 后端只允许这个来源的浏览器访问 |
-| `ENCRYPTION_KEY`    | 填 64 位 hex 字符串                                     | 用于加密保存 AI API Key        |
-| `SESSION_TTL_HOURS` | 通常保留 `24`                                           | 控制登录有效期                 |
+| 变量                | 必须怎么填                                               | 为什么重要                     |
+| ------------------- | -------------------------------------------------------- | ------------------------------ |
+| `SITE_DOMAIN`       | 只填域名，例如 `scrm.your-clinic.com`，不要带 `https://` | Caddy 用它自动申请 HTTPS 证书  |
+| `ACME_EMAIL`        | 填机构负责人或运维邮箱                                   | 接收 Let's Encrypt 证书通知    |
+| `CORS_ORIGINS`      | 填你的正式访问地址，例如 `https://scrm.your-clinic.com`  | 后端只允许这个来源的浏览器访问 |
+| `ENCRYPTION_KEY`    | 填 64 位 hex 字符串                                      | 用于加密保存 AI API Key        |
+| `SESSION_TTL_HOURS` | 通常保留 `24`                                            | 控制登录有效期                 |
 
 生成 `ENCRYPTION_KEY`：
 
@@ -90,26 +92,23 @@ npm run check:prod-env
 
 成功时会看到“生产环境检查通过”。如果提示 `your-domain.com`、`ENCRYPTION_KEY` 占位值或 localhost，请回到 `.env` 按提示修改。
 
+更完整的上线预检可以运行：
+
+```bash
+npm run doctor:prod
+```
+
+它会检查 `.env`、域名、CORS、Caddy 环境变量、数据目录、备份目录、Node 版本以及 Docker Compose 配置。失败信息会尽量说明“哪里错了”和“应该怎么改”。
+
 这一步是推荐检查项，不是 Docker 启动前置条件。只安装 Docker 的生产服务器也可以继续后续步骤；GitHub Actions 会在发布前执行同一项检查。
 
 ## 3. 配置域名和 HTTPS
 
-项目使用 Caddy 自动申请 HTTPS 证书。编辑 `docker/Caddyfile`：
+项目使用 Caddy 自动申请 HTTPS 证书。正式部署时不要直接修改 `docker/Caddyfile`，只需要在 `.env` 中填写：
 
-```bash
-nano docker/Caddyfile
-```
-
-把文件里的 `:443` 改成你的正式域名：
-
-```text
-scrm.your-clinic.com {
-```
-
-如果你希望接收证书续期通知，可以把顶部的邮箱注释打开并填写真实邮箱：
-
-```text
-email admin@your-clinic.com
+```dotenv
+SITE_DOMAIN=scrm.your-clinic.com
+ACME_EMAIL=admin@your-clinic.com
 ```
 
 保存后，确认域名 DNS 已经指向这台服务器。否则 Caddy 无法申请证书，浏览器也无法访问。
@@ -219,14 +218,28 @@ https://scrm.your-clinic.com
 手动备份：
 
 ```bash
-tar -czf rehab-scrm-manual-backup.tar.gz -C data workspace snapshots
+npm run backup:prod
 ```
 
-恢复前请先停服务，并保留当前数据的一份副本：
+脚本会把 `data/workspace` 和 `data/snapshots` 打包到 `data/backups`，并提示备份文件路径。重要备份请同步到服务器以外的位置。
+
+如果系统尚未初始化、数据目录里没有任何内容，脚本会直接失败，避免生成看似成功但没有实际数据的空备份。
+
+恢复前请先停服务：
 
 ```bash
 docker compose -f docker-compose.prod.yml down
-tar -xzf rehab-scrm-manual-backup.tar.gz -C data
+```
+
+然后执行恢复。恢复脚本必须追加 `--confirm`，并会先把当前 `workspace` 和 `snapshots` 复制到 `data/pre-restore-时间戳`：
+
+```bash
+npm run restore:prod -- data/backups/rehab-scrm-20260605-120000.tar.gz --confirm
+```
+
+恢复后重新启动：
+
+```bash
 docker compose -f docker-compose.prod.yml up -d
 ```
 
@@ -235,13 +248,14 @@ docker compose -f docker-compose.prod.yml up -d
 更新前先备份：
 
 ```bash
-tar -czf rehab-scrm-before-update.tar.gz -C data workspace snapshots
+npm run backup:prod
 ```
 
 拉取新代码并重建：
 
 ```bash
 git pull
+npm run doctor:prod
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 
@@ -255,8 +269,11 @@ docker compose -f docker-compose.prod.yml logs --tail=100 backend
 ## 部署完成检查清单
 
 - [ ] 域名已经解析到服务器公网 IP。
+- [ ] `.env` 中 `SITE_DOMAIN` 是真实域名，且不带 `https://`。
+- [ ] `.env` 中 `ACME_EMAIL` 是真实邮箱。
 - [ ] `.env` 中 `CORS_ORIGINS` 是真实 HTTPS 域名。
 - [ ] `.env` 中 `ENCRYPTION_KEY` 已替换为 64 位 hex 字符串。
+- [ ] `npm run doctor:prod` 没有失败项。
 - [ ] `docker compose -f docker-compose.prod.yml run --rm --no-deps backend node init-admin.js` 已成功创建第一个管理员。
 - [ ] `docker compose -f docker-compose.prod.yml ps` 中服务都在运行。
 - [ ] 浏览器可以访问 HTTPS 地址。
@@ -331,6 +348,8 @@ npm.cmd run dev
 
 ```bash
 npm run check:prod-env
+npm run doctor:prod
+npm run backup:prod
 npm run format:check
 npm run lint
 npm run test

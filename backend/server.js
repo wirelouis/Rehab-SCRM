@@ -154,6 +154,25 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function actorName(userId) {
+  const user = userRepo.findById(userId);
+  return user?.name || user?.account || "系统";
+}
+
+function recordActivity({ type, customerId = "", actor = "系统", content, date = today() }) {
+  const { getDb } = require("./lib/db");
+  getDb()
+    .prepare("INSERT INTO activities (id, date, type, customer_id, actor, content) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(
+      "activity-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+      date,
+      type,
+      customerId,
+      actor,
+      content || type
+    );
+}
+
 // ─── Health ───
 router.add("GET", "/health", (ctx) => {
   sendJson(
@@ -574,6 +593,12 @@ router.add("POST", "/customers", async (ctx) => {
     tags: body.tags || [],
     followups: body.followups || [],
   });
+  recordActivity({
+    type: "新建客户",
+    customerId: newCustomer.id,
+    actor: actorName(session.userId),
+    content: `新建客户：${newCustomer.name}`,
+  });
   refreshWorkspaceMirror();
 
   audit.record({
@@ -634,6 +659,13 @@ router.add("POST", "/customers/:id/followups", async (ctx) => {
 
   const followups = [...(customer.followups || []), followup];
   const updated = customerRepo.update(ctx.params.id, { followups });
+  recordActivity({
+    type: followup.type || "跟进记录",
+    customerId: ctx.params.id,
+    actor: actorName(session.userId),
+    content: followup.content,
+    date: followup.date,
+  });
   refreshWorkspaceMirror();
 
   audit.record({
@@ -710,6 +742,12 @@ router.add("POST", "/tasks", async (ctx) => {
     completedAt: "",
     ...body,
   });
+  recordActivity({
+    type: "新建任务",
+    customerId: newTask.customerId,
+    actor: actorName(session.userId),
+    content: `新建任务：${newTask.title}`,
+  });
   refreshWorkspaceMirror();
 
   audit.record({
@@ -742,6 +780,12 @@ router.add("POST", "/tasks/:id/complete", async (ctx) => {
     status: "done",
     completedAt: new Date().toISOString(),
     note: body.note ? String(body.note).slice(0, 4000) : task.note,
+  });
+  recordActivity({
+    type: "任务完成",
+    customerId: task.customerId,
+    actor: actorName(session.userId),
+    content: `完成任务：${task.title}`,
   });
   refreshWorkspaceMirror();
 

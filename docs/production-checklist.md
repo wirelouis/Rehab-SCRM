@@ -17,17 +17,21 @@
 
 - [ ] 已从 `.env.example` 复制生成 `.env`。
 - [ ] `NODE_ENV=production`。
+- [ ] `SITE_DOMAIN` 是真实访问域名，例如 `scrm.your-clinic.com`，没有带 `https://`、路径或本地地址。
+- [ ] `ACME_EMAIL` 是真实邮箱，不是示例占位值。
 - [ ] `CORS_ORIGINS` 是真实 HTTPS 访问地址，例如 `https://scrm.your-clinic.com`。
 - [ ] `CORS_ORIGINS` 不包含 `localhost`、`127.0.0.1` 或 `your-domain.com`。
+- [ ] `CORS_ORIGINS` 包含 `https://` + `SITE_DOMAIN`。
 - [ ] `ENCRYPTION_KEY` 已替换为 `openssl rand -hex 32` 生成的 64 位 hex 字符串。
 - [ ] `SESSION_TTL_HOURS` 是大于 0 的数字。
 - [ ] 如服务器安装了 Node.js，可执行 `npm run check:prod-env` 并看到“生产环境检查通过”。
+- [ ] 如服务器安装了 Node.js，可执行 `npm run doctor:prod` 并确认没有失败项。
 - [ ] 即使服务器不安装 Node.js，CI 中的 `production-validation` 也应通过同一项检查。
 
 ## 3. 域名和 HTTPS
 
-- [ ] `docker/Caddyfile` 中的站点地址已从 `:443` 改为真实域名。
-- [ ] 如需接收证书通知，Caddy 全局配置中的 `email` 已填写真实邮箱。
+- [ ] `docker/Caddyfile` 保持使用 `{$SITE_DOMAIN}` 和 `{$ACME_EMAIL}`，不再手写具体域名和邮箱。
+- [ ] `docker-compose.prod.yml` 已把 `.env` 注入给 Caddy。
 - [ ] `docker compose --env-file .env -f docker-compose.prod.yml config` 能成功输出合成后的配置。
 - [ ] Caddy 日志中没有 DNS、证书申请或端口占用错误。
 
@@ -89,10 +93,17 @@ docker compose -f docker-compose.prod.yml up -d --build
 - [ ] 已执行一次手动备份演练：
 
 ```bash
-tar -czf rehab-scrm-manual-backup.tar.gz -C data workspace snapshots
+npm run backup:prod
 ```
 
+- [ ] 如果系统尚未初始化，`npm run backup:prod` 会失败并提示没有可备份的数据文件。
+- [ ] 备份文件已经复制到服务器以外的位置。
 - [ ] 恢复流程已在测试环境演练过，不直接拿生产数据做第一次恢复实验。
+- [ ] 恢复前会先停服务，并使用带确认参数的脚本：
+
+```bash
+npm run restore:prod -- data/backups/rehab-scrm-YYYYMMDD-HHMMSS.tar.gz --confirm
+```
 
 ## 7. 前端生产体验
 
@@ -116,6 +127,7 @@ npm.cmd run format:check
 npm.cmd run lint
 npm.cmd run test
 npm.cmd run check:prod-env
+npm.cmd run doctor:prod
 
 cd frontend
 npm.cmd run build

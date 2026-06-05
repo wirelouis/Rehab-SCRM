@@ -142,7 +142,7 @@ describe("workspace store", () => {
 
     const short = store.addUser({ name: "X", account: "x", password: "123", role: "owner" });
     expect(short.ok).toBe(false);
-    expect(short.error).toMatch(/至少 6 位/);
+    expect(short.error).toMatch(/至少 8 位/);
 
     const blank = store.addUser({ name: "", account: "z", password: "secret123", role: "owner" });
     expect(blank.ok).toBe(false);

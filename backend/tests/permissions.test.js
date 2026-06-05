@@ -272,6 +272,30 @@ test("operations cannot patch workspace meta without sync.manage", async () => {
   assert.equal(r.status, 403);
 });
 
+test("operations cannot patch AI config without ai.manage", async () => {
+  const token = await login(TEST_ACCOUNTS.operations.account, TEST_ACCOUNTS.operations.password);
+  const r = await request("PATCH", "/workspace/ai", {
+    token,
+    body: { enabled: true, model: "gpt-4.1-mini" },
+  });
+  assert.equal(r.status, 403);
+});
+
+test("operations cannot patch permissions without permissions.manage", async () => {
+  const token = await login(TEST_ACCOUNTS.operations.account, TEST_ACCOUNTS.operations.password);
+  const r = await request("PATCH", "/workspace/permissions", {
+    token,
+    body: { permissions: { owner: ["users.manage"], operations: [], therapist: [] } },
+  });
+  assert.equal(r.status, 403);
+});
+
+test("therapist cannot list users", async () => {
+  const token = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
+  const r = await request("GET", "/users?page=1&pageSize=20", { token });
+  assert.equal(r.status, 403);
+});
+
 test("workspace response masks apiKey and strips passwords", async () => {
   const token = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
   const r = await request("GET", "/workspace", { token });

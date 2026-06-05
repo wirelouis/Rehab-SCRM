@@ -226,6 +226,29 @@ test("created customer and task are visible from paginated lists", async () => {
   assert.equal(tasks.status, 200);
   assert.equal(tasks.body.total, 1);
   assert.equal(tasks.body.items[0].id, task.body.task.id);
+
+  const patchTask = await request("PATCH", `/tasks/${task.body.task.id}`, {
+    cookie,
+    body: { dueDate: "2026-06-06" },
+  });
+  assert.equal(patchTask.status, 200);
+  assert.equal(patchTask.body.task.dueDate, "2026-06-06");
+
+  const completeTask = await request("POST", `/tasks/${task.body.task.id}/complete`, { cookie, body: {} });
+  assert.equal(completeTask.status, 200);
+  assert.equal(completeTask.body.task.status, "done");
+
+  const activities = await request("GET", "/activities?page=1&pageSize=20", { cookie });
+  assert.equal(activities.status, 200);
+  assert.ok(
+    activities.body.items.some((item) => item.type === "新建客户" && item.customerId === customer.body.customer.id)
+  );
+  assert.ok(
+    activities.body.items.some((item) => item.type === "新建任务" && item.customerId === customer.body.customer.id)
+  );
+  assert.ok(
+    activities.body.items.some((item) => item.type === "任务完成" && item.customerId === customer.body.customer.id)
+  );
 });
 
 test("granular workspace config endpoints are readable without full workspace export", async () => {

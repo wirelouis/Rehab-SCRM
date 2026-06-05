@@ -361,6 +361,39 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     }
   }
 
+  async function addTask(task: Omit<Task, "id" | "createdAt" | "completedAt">) {
+    if (data.value.sync.backendConnected) {
+      const newTask = await workspaceApi.createTask(task);
+      data.value.tasks.unshift(newTask);
+      data.value.activities.unshift({
+        id: makeId("activity"),
+        date: today(),
+        type: "新建任务",
+        customerId: newTask.customerId,
+        actor: "系统",
+        content: `新建任务：${newTask.title}`,
+      });
+      return newTask;
+    }
+
+    const next: Task = {
+      ...task,
+      id: makeId("task"),
+      createdAt: now(),
+      completedAt: "",
+    };
+    data.value.tasks.unshift(next);
+    data.value.activities.unshift({
+      id: makeId("activity"),
+      date: today(),
+      type: "新建任务",
+      customerId: next.customerId,
+      actor: "系统",
+      content: `新建任务：${next.title}`,
+    });
+    return next;
+  }
+
   async function loadUsersFromBackend(
     params: { page?: number; pageSize?: number; search?: string; role?: string } = {}
   ) {
@@ -451,8 +484,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
         });
         const seed = nextTaskSeed(updatedTask, customer);
         if (seed) {
-          data.value.tasks.unshift({
-            id: makeId("task"),
+          const newTask = await workspaceApi.createTask({
             customerId: seed.customerId ?? task.customerId,
             title: seed.title ?? "后续跟进",
             type: seed.type ?? "跟进",
@@ -462,9 +494,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
             assignedRole: seed.assignedRole ?? task.assignedRole,
             assignedUserId: seed.assignedUserId ?? task.assignedUserId,
             note: seed.note ?? "",
-            createdAt: now(),
-            completedAt: "",
           });
+          data.value.tasks.unshift(newTask);
         }
         return;
       } catch (error) {
@@ -504,18 +535,25 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     }
   }
 
-  function snoozeTask(taskId: string, amount: number, actorName: string) {
+  async function snoozeTask(taskId: string, amount: number, actorName: string) {
     const task = data.value.tasks.find((t) => t.id === taskId);
     if (!task || task.status === "done") return;
     const base = daysUntil(task.dueDate) < 0 ? today() : task.dueDate;
-    task.dueDate = addDays(base, amount || 1);
+    const nextDueDate = addDays(base, amount || 1);
+    if (data.value.sync.backendConnected) {
+      const updatedTask = await workspaceApi.patchTask(taskId, { dueDate: nextDueDate });
+      const index = data.value.tasks.findIndex((t) => t.id === taskId);
+      if (index !== -1) data.value.tasks[index] = updatedTask;
+    } else {
+      task.dueDate = nextDueDate;
+    }
     data.value.activities.unshift({
       id: makeId("activity"),
       date: today(),
       type: "任务顺延",
       customerId: task.customerId,
       actor: actorName,
-      content: `已将「${task.title}」顺延到 ${task.dueDate}`,
+      content: `已将「${task.title}」顺延到 ${nextDueDate}`,
     });
   }
 
@@ -523,8 +561,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     await Promise.all(taskIds.map((id) => completeTask(id, actorName)));
   }
 
-  function snoozeTasks(taskIds: string[], amount: number, actorName: string) {
-    taskIds.forEach((id) => snoozeTask(id, amount, actorName));
+  async function snoozeTasks(taskIds: string[], amount: number, actorName: string) {
+    await Promise.all(taskIds.map((id) => snoozeTask(id, amount, actorName)));
   }
 
   // --- 用户管理
@@ -537,7 +575,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     const account = input.account.trim();
     const password = input.password.trim();
     if (!name || !account || !password) return { ok: false, error: "请完整填写姓名、账号和密码" };
-    if (password.length < 6) return { ok: false, error: "密码长度至少 6 位" };
+    if (password.length < 8) return { ok: false, error: "密码长度至少 8 位" };
     if (data.value.users.some((u) => u.account === account)) {
       return { ok: false, error: "该账号已存在，请更换后再试" };
     }
@@ -573,7 +611,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     if (!target) return { ok: false, error: "未找到目标账号" };
     const next = nextPassword.trim();
     if (!next) return { ok: false, error: "请填写新密码" };
-    if (next.length < 6) return { ok: false, error: "密码长度至少 6 位" };
+    if (next.length < 8) return { ok: false, error: "密码长度至少 8 位" };
     if (opts.requireCurrent && String(opts.currentPassword || "") !== String(target.password || "")) {
       return { ok: false, error: "当前密码不正确" };
     }
@@ -765,6 +803,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     loadTasksFromBackend,
     loadUsersFromBackend,
     addCustomer,
+    addTask,
     addFollowup,
     completeTask,
     snoozeTask,

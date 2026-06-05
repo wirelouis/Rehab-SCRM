@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
-import { computed, ref, reactive, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, ref, reactive, watch, onMounted } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { ChevronLeft, ChevronRight, Search, Plus } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useUIStore } from "@/stores/ui";
@@ -20,6 +20,7 @@ import Textarea from "@/components/ui/Textarea.vue";
 import Sheet from "@/components/ui/Sheet.vue";
 
 const router = useRouter();
+const route = useRoute();
 const workspace = useWorkspaceStore();
 const ui = useUIStore();
 const auth = useAuthStore();
@@ -55,6 +56,10 @@ const displayCustomers = computed(() => {
   const start = (page.value - 1) * pageSize;
   return localFiltered.value.slice(start, start + pageSize);
 });
+const isInitialEmpty = computed(
+  () =>
+    totalCustomers.value === 0 && !search.value.trim() && stageFilter.value === "all" && statusFilter.value === "all"
+);
 const pageStart = computed(() => (totalCustomers.value === 0 ? 0 : (page.value - 1) * pageSize + 1));
 const pageEnd = computed(() => Math.min(page.value * pageSize, totalCustomers.value));
 
@@ -183,6 +188,10 @@ async function submitNew() {
 function gotoDetail(id: string) {
   router.push({ name: "customer-detail", params: { id } });
 }
+
+onMounted(() => {
+  if (route.query.action === "new") openNew();
+});
 </script>
 
 <template>
@@ -218,7 +227,24 @@ function gotoDetail(id: string) {
 
     <Card class="overflow-hidden p-0">
       <div v-if="displayCustomers.length === 0" class="p-8">
-        <EmptyState title="没有匹配的客户" description="试试调整搜索条件或清空筛选项。" />
+        <EmptyState
+          :title="isInitialEmpty ? '还没有真实客户' : '没有匹配的客户'"
+          :description="
+            isInitialEmpty
+              ? '创建第一个客户后，团队就可以记录跟进、安排任务和追踪阶段。'
+              : '试试调整搜索条件或清空筛选项。'
+          "
+        >
+          <Button
+            v-if="isInitialEmpty"
+            v-permission="'customer_pool.manage'"
+            variant="brand"
+            size="sm"
+            @click="openNew"
+          >
+            新建客户
+          </Button>
+        </EmptyState>
       </div>
       <div v-else class="overflow-x-auto">
         <table class="w-full min-w-[720px] text-sm">

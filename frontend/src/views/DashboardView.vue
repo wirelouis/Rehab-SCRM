@@ -10,6 +10,7 @@ import StageProgress from "@/components/common/StageProgress.vue";
 import Pill from "@/components/common/Pill.vue";
 import SectionHeader from "@/components/common/SectionHeader.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
+import FirstUseGuide from "@/components/common/FirstUseGuide.vue";
 import Card from "@/components/ui/Card.vue";
 import Button from "@/components/ui/Button.vue";
 
@@ -93,6 +94,8 @@ function gotoCustomer(id: string) {
         :tone="m.tone"
       />
     </div>
+
+    <FirstUseGuide />
 
     <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
       <Card class="p-12">

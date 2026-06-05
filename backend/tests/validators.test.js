@@ -167,15 +167,15 @@ test("validateUserCreate: rejects missing fields", () => {
 });
 
 test("validateUserCreate: rejects short password", () => {
-  assert.match(validateUserCreate({ name: "x", account: "y", password: "12345", role: "owner" }), /6/);
+  assert.match(validateUserCreate({ name: "x", account: "y", password: "1234567", role: "owner" }), /8/);
 });
 
 test("validateUserCreate: rejects invalid role", () => {
-  assert.match(validateUserCreate({ name: "x", account: "y", password: "123456", role: "admin" }), /role/);
+  assert.match(validateUserCreate({ name: "x", account: "y", password: "12345678", role: "admin" }), /role/);
 });
 
 test("validateUserCreate: passes valid input", () => {
-  assert.equal(validateUserCreate({ name: "张三", account: "zhang", password: "abc123", role: "therapist" }), null);
+  assert.equal(validateUserCreate({ name: "张三", account: "zhang", password: "abc12345", role: "therapist" }), null);
 });
 
 // ─── Password change ───
@@ -184,7 +184,7 @@ test("validatePasswordChange: rejects missing newPassword", () => {
 });
 
 test("validatePasswordChange: rejects short password", () => {
-  assert.match(validatePasswordChange({ newPassword: "12345" }), /6/);
+  assert.match(validatePasswordChange({ newPassword: "1234567" }), /8/);
 });
 
 test("validatePasswordChange: passes valid input", () => {

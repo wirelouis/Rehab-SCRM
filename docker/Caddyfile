@@ -1,17 +1,16 @@
-# Caddyfile — 生产用 HTTPS 反向代理
-# 正式上线必须把下面站点块里的 :443 替换为你的真实域名，例如 scrm.your-clinic.com。
-# 域名 DNS 指向服务器后，Caddy 会自动申请和续期 Let's Encrypt 证书。
-# 只有本地临时测试才保留 :443；正式环境不要用 :443 作为最终配置。
+# Caddyfile - 生产用 HTTPS 反向代理
+# SITE_DOMAIN 和 ACME_EMAIL 来自项目根目录 .env，由 docker-compose.prod.yml 注入。
+# 正式上线只需要修改 .env，不需要直接改这个文件。
 
 {
-	# email admin@your-clinic.com  # 取消注释并填入真实邮箱，用于接收证书续期通知。
+	email {$ACME_EMAIL}
 	admin off
 	servers {
 		protocols h1 h2 h3
 	}
 }
 
-:443 {
+{$SITE_DOMAIN} {
 	encode zstd gzip
 
 	header {

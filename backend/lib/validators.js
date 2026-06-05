@@ -276,7 +276,7 @@ function validateUserCreate(body) {
   if (!isNonEmptyString(name, TEXT_SHORT)) return "name 不能为空";
   if (!isNonEmptyString(account, TEXT_SHORT)) return "account 不能为空";
   if (!isNonEmptyString(password, TEXT_SHORT)) return "password 不能为空";
-  if (password.length < 6) return "密码长度至少 6 位";
+  if (password.length < 8) return "密码长度至少 8 位";
   if (!ROLES.includes(role)) return "role 取值非法";
   if (title !== undefined && !isString(title, TEXT_SHORT)) return "title 长度超限";
   const allowed = new Set(["name", "account", "password", "role", "title"]);
@@ -288,7 +288,7 @@ function validatePasswordChange(body) {
   if (!isObject(body)) return "请求体格式错误";
   const { newPassword, currentPassword } = body;
   if (!isNonEmptyString(newPassword, TEXT_SHORT)) return "newPassword 不能为空";
-  if (newPassword.length < 6) return "密码长度至少 6 位";
+  if (newPassword.length < 8) return "密码长度至少 8 位";
   if (currentPassword !== undefined && !isString(currentPassword, TEXT_SHORT)) return "currentPassword 长度超限";
   const allowed = new Set(["newPassword", "currentPassword"]);
   for (const k of Object.keys(body)) if (!allowed.has(k)) return `未知字段：${k}`;

@@ -1,5 +1,6 @@
 ﻿<script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
+import { useRoute } from "vue-router";
 import { ChevronLeft, ChevronRight, Key, Search, Trash2, UserPlus } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
@@ -12,7 +13,9 @@ import Input from "@/components/ui/Input.vue";
 import Label from "@/components/ui/Label.vue";
 import Dialog from "@/components/ui/Dialog.vue";
 import Pill from "@/components/common/Pill.vue";
+import EmptyState from "@/components/common/EmptyState.vue";
 
+const route = useRoute();
 const workspace = useWorkspaceStore();
 const auth = useAuthStore();
 const ui = useUIStore();
@@ -110,6 +113,10 @@ async function handleCreate() {
     ui.flash("请填写必填字段", "danger");
     return;
   }
+  if (createForm.value.password.length < 8) {
+    ui.flash("密码至少 8 位", "danger");
+    return;
+  }
   creating.value = true;
   try {
     await createUser(createForm.value);
@@ -173,8 +180,8 @@ function openPasswordDialog(user: User) {
 
 async function handleChangePassword() {
   if (!changingPasswordUser.value) return;
-  if (!newPassword.value || newPassword.value.length < 6) {
-    ui.flash("密码至少 6 位", "danger");
+  if (!newPassword.value || newPassword.value.length < 8) {
+    ui.flash("密码至少 8 位", "danger");
     return;
   }
   if (newPassword.value !== confirmPassword.value) {
@@ -197,7 +204,8 @@ async function handleChangePassword() {
 }
 
 onMounted(() => {
-  loadUsers();
+  if (route.query.action === "new") showCreateDialog.value = true;
+  void loadUsers();
 });
 </script>
 
@@ -235,7 +243,11 @@ onMounted(() => {
       </form>
 
       <div v-if="loading" class="py-12 text-center text-sm text-muted-foreground">加载中...</div>
-      <div v-else-if="users.length === 0" class="py-12 text-center text-sm text-muted-foreground">暂无用户</div>
+      <div v-else-if="users.length === 0" class="py-12">
+        <EmptyState title="还没有符合条件的用户" description="创建运营或治疗师账号后，团队可以分工处理客户和任务。">
+          <Button variant="brand" size="sm" @click="showCreateDialog = true">创建用户</Button>
+        </EmptyState>
+      </div>
       <div v-else class="overflow-x-auto">
         <table class="w-full">
           <thead>
@@ -322,7 +334,7 @@ onMounted(() => {
         </div>
         <div>
           <Label required>密码</Label>
-          <Input v-model="createForm.password" type="password" placeholder="至少 6 位" required />
+          <Input v-model="createForm.password" type="password" placeholder="至少 8 位" required />
         </div>
         <div>
           <Label required>姓名</Label>
@@ -372,7 +384,7 @@ onMounted(() => {
         </p>
         <div>
           <Label required>新密码</Label>
-          <Input v-model="newPassword" type="password" placeholder="至少 6 位" required />
+          <Input v-model="newPassword" type="password" placeholder="至少 8 位" required />
         </div>
         <div>
           <Label required>确认密码</Label>

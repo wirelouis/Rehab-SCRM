@@ -149,6 +149,14 @@ export async function createTask(task: Omit<Task, "id" | "createdAt" | "complete
   return result.task;
 }
 
+export async function patchTask(taskId: string, patch: Partial<Task>): Promise<Task> {
+  const result = await request<{ ok: true; task: Task }>(`/tasks/${taskId}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+  return result.task;
+}
+
 export async function completeTask(taskId: string, note?: string): Promise<Task> {
   const result = await request<{ ok: true; task: Task }>(`/tasks/${taskId}/complete`, {
     method: "POST",
