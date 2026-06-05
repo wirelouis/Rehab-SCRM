@@ -59,6 +59,72 @@ export interface WorkspaceOverview {
   };
 }
 
+export interface OpsStatus {
+  ok: boolean;
+  checkedAt: string;
+  readiness: {
+    ok: boolean;
+    checks: Record<"database" | "initialized" | "encryptionKey", boolean>;
+  };
+  database: {
+    ok: boolean;
+    readable: boolean;
+    quickCheck: boolean;
+    quickCheckResult: string;
+    migrations: { appliedCount: number; lastAppliedAt: string };
+  };
+  backup: {
+    ok: boolean;
+    status: string;
+    statusFilePresent: boolean;
+    lastAttemptAt: string;
+    lastSuccessAt: string;
+    lastFailureAt: string;
+    ageHours: number | null;
+    maxAgeHours: number;
+    archiveFile: string;
+    sqliteBackupUsed: boolean;
+    error: string;
+  };
+  release: {
+    ok: boolean;
+    present: boolean;
+    version: string;
+    deployedAt: string;
+    commit: string;
+  };
+  storage: {
+    ok: boolean;
+    status: string;
+    freeMiB: number | null;
+    totalMiB: number | null;
+    usedPct: number | null;
+  };
+  logs: {
+    ok: boolean;
+    logDirPresent: boolean;
+    errorCount: number;
+    latestErrorAt: string;
+    recentErrors: { timestamp: string; summary: string }[];
+  };
+  security: {
+    ok: boolean;
+    checks: Record<string, boolean>;
+  };
+  recommendations: { severity: "info" | "warning" | "critical"; message: string }[];
+}
+
+export interface AuditEntry {
+  timestamp: string;
+  userId: string;
+  action: string;
+  target: string | null;
+  ip: string;
+  userAgent: string;
+  result: string;
+  detail: unknown;
+}
+
 // ─── LEGACY: Full workspace sync ───
 export async function getWorkspace(): Promise<WorkspaceData> {
   const result = await request<WorkspaceEnvelope>("/workspace");
@@ -271,4 +337,12 @@ export async function completeTask(taskId: string, note?: string): Promise<Task>
 
 export function listActivities(params: { page?: number; pageSize?: number } = {}) {
   return request<PaginatedResponse<Activity>>(`/activities${query({ page: params.page, pageSize: params.pageSize })}`);
+}
+
+export function getOpsStatus() {
+  return request<OpsStatus>("/ops/status");
+}
+
+export function listAudit(params: { page?: number; pageSize?: number } = {}) {
+  return request<PaginatedResponse<AuditEntry>>(`/audit${query({ page: params.page, pageSize: params.pageSize })}`);
 }

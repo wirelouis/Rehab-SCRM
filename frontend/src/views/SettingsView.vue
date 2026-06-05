@@ -1,13 +1,27 @@
 ﻿<script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
-import { RotateCcw, Plug, Download, Upload, AlertTriangle, CheckCircle2 } from "lucide-vue-next";
+import {
+  RotateCcw,
+  Plug,
+  Download,
+  Upload,
+  AlertTriangle,
+  CheckCircle2,
+  RefreshCw,
+  ServerCog,
+  Database,
+  HardDrive,
+  ShieldCheck,
+  Activity,
+} from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useUIStore } from "@/stores/ui";
 import { usePermissions } from "@/composables/usePermissions";
 import { permissionCatalog, roleDescriptions, roleMeta, type Role } from "@/lib/seeds";
 import { formatDateTime, today } from "@/composables/useDates";
 import { testConnection } from "@/api/ai";
+import { getOpsStatus, listAudit, type AuditEntry, type OpsStatus } from "@/api/workspace";
 import Card from "@/components/ui/Card.vue";
 import Button from "@/components/ui/Button.vue";
 import Input from "@/components/ui/Input.vue";
@@ -20,7 +34,8 @@ import { cn } from "@/lib/utils";
 const workspace = useWorkspaceStore();
 const ui = useUIStore();
 const route = useRoute();
-const { canManagePermissions, canManageAi, canManageSync, isOwner } = usePermissions();
+const { can, canManagePermissions, canManageAi, canManageSync, isOwner } = usePermissions();
+const canViewOps = computed(() => isOwner.value || can("ops.view"));
 
 // --- 权限编辑器
 const selectedRole = ref<Role>("owner");
@@ -72,6 +87,7 @@ async function scrollToRequestedSection() {
     ai: "settings-ai",
     meta: "settings-meta",
     sync: "settings-meta",
+    ops: "settings-ops",
   };
   const target = idMap[section];
   if (!target) return;
@@ -158,6 +174,55 @@ async function backupToBackend() {
     syncBusy.value = "";
   }
 }
+
+// --- 部署与运维
+const opsStatus = ref<OpsStatus | null>(null);
+const opsLoading = ref(false);
+const opsError = ref("");
+const recentAudit = ref<AuditEntry[]>([]);
+
+function opsTone(ok?: boolean, status?: string): "danger" | "warn" | "ok" | "slate" {
+  if (status === "critical" || ok === false) return "danger";
+  if (status === "warning" || status === "stale" || status === "missing") return "warn";
+  if (ok) return "ok";
+  return "slate";
+}
+
+function opsLabel(ok?: boolean, fallback = "待检查") {
+  if (ok === true) return "正常";
+  if (ok === false) return "需处理";
+  return fallback;
+}
+
+function formatMiB(value: number | null | undefined) {
+  if (value === null || value === undefined) return "不可用";
+  if (value >= 1024) return `${(value / 1024).toFixed(1)} GiB`;
+  return `${value} MiB`;
+}
+
+async function refreshOpsStatus() {
+  if (!canViewOps.value) return;
+  opsLoading.value = true;
+  opsError.value = "";
+  try {
+    opsStatus.value = await getOpsStatus();
+    if (isOwner.value) {
+      const audit = await listAudit({ page: 1, pageSize: 5 });
+      recentAudit.value = audit.items;
+    } else {
+      recentAudit.value = [];
+    }
+  } catch (err) {
+    opsError.value = err instanceof Error ? err.message : "运维状态加载失败";
+  } finally {
+    opsLoading.value = false;
+  }
+}
+
+onMounted(refreshOpsStatus);
+watch(canViewOps, (value) => {
+  if (value && !opsStatus.value) refreshOpsStatus();
+});
 
 // --- 数据管理
 function exportJson() {
@@ -415,6 +480,202 @@ function resetData() {
         <Button variant="brand" size="sm" :disabled="syncBusy === 'push'" @click="backupToBackend">
           {{ syncBusy === "push" ? "备份中..." : "备份" }}
         </Button>
+      </div>
+    </Card>
+
+    <!-- 部署与运维 -->
+    <Card v-if="canViewOps" id="settings-ops" class="scroll-mt-24 p-6">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex gap-3">
+          <div class="flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-muted/30">
+            <ServerCog class="h-4 w-4 text-brand" aria-hidden="true" />
+          </div>
+          <div>
+            <h3 class="text-base font-medium">部署与运维</h3>
+            <p class="mt-1 text-xs text-muted-foreground">服务状态、备份、发布、磁盘和最近错误摘要</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <Pill :tone="opsTone(opsStatus?.ok)">
+            {{ opsStatus ? (opsStatus.ok ? "整体正常" : "需要关注") : "未检查" }}
+          </Pill>
+          <Button variant="outline" size="sm" :disabled="opsLoading" @click="refreshOpsStatus">
+            <RefreshCw :class="cn('h-3.5 w-3.5', opsLoading && 'animate-spin')" />
+            {{ opsLoading ? "刷新中" : "刷新" }}
+          </Button>
+        </div>
+      </div>
+
+      <div v-if="opsError" class="mt-4 rounded-lg border border-[hsl(var(--danger))]/25 bg-[hsl(var(--danger))]/8 p-3">
+        <div class="flex items-center gap-2 text-sm font-medium text-[hsl(var(--danger))]">
+          <AlertTriangle class="h-4 w-4" aria-hidden="true" />
+          运维状态加载失败
+        </div>
+        <p class="mt-1 text-xs text-muted-foreground">{{ opsError }}</p>
+      </div>
+
+      <div v-if="opsStatus" class="mt-4 space-y-4">
+        <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div class="rounded-lg border border-border bg-muted/20 p-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2 text-xs font-medium">
+                <ShieldCheck class="h-3.5 w-3.5 text-brand" aria-hidden="true" /> 服务就绪
+              </span>
+              <Pill :tone="opsTone(opsStatus.readiness.ok)" class="px-2 py-1">
+                {{ opsLabel(opsStatus.readiness.ok) }}
+              </Pill>
+            </div>
+            <div class="mt-3 grid grid-cols-3 gap-2 text-[11px] text-muted-foreground">
+              <span>数据库 {{ opsStatus.readiness.checks.database ? "正常" : "异常" }}</span>
+              <span>初始化 {{ opsStatus.readiness.checks.initialized ? "完成" : "未完成" }}</span>
+              <span>密钥 {{ opsStatus.readiness.checks.encryptionKey ? "有效" : "异常" }}</span>
+            </div>
+          </div>
+
+          <div class="rounded-lg border border-border bg-muted/20 p-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2 text-xs font-medium">
+                <Database class="h-3.5 w-3.5 text-brand" aria-hidden="true" /> 数据库
+              </span>
+              <Pill :tone="opsTone(opsStatus.database.ok)" class="px-2 py-1">
+                {{ opsStatus.database.quickCheck ? "quick_check ok" : "需检查" }}
+              </Pill>
+            </div>
+            <p class="mt-3 text-[11px] text-muted-foreground">
+              迁移 {{ opsStatus.database.migrations.appliedCount }} 项；最近：
+              {{ formatDateTime(opsStatus.database.migrations.lastAppliedAt) }}
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-border bg-muted/20 p-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2 text-xs font-medium">
+                <Activity class="h-3.5 w-3.5 text-brand" aria-hidden="true" /> 备份
+              </span>
+              <Pill :tone="opsTone(opsStatus.backup.ok, opsStatus.backup.status)" class="px-2 py-1">
+                {{ opsStatus.backup.status }}
+              </Pill>
+            </div>
+            <p class="mt-3 text-[11px] text-muted-foreground">
+              最近成功：{{ formatDateTime(opsStatus.backup.lastSuccessAt) }}
+              <span v-if="opsStatus.backup.ageHours !== null">（{{ opsStatus.backup.ageHours }}h）</span>
+            </p>
+            <p class="mt-1 truncate text-[11px] text-muted-foreground">
+              {{ opsStatus.backup.archiveFile || "未记录备份包" }}
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-border bg-muted/20 p-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2 text-xs font-medium">
+                <HardDrive class="h-3.5 w-3.5 text-brand" aria-hidden="true" /> 磁盘
+              </span>
+              <Pill :tone="opsTone(opsStatus.storage.ok, opsStatus.storage.status)" class="px-2 py-1">
+                {{ formatMiB(opsStatus.storage.freeMiB) }} 可用
+              </Pill>
+            </div>
+            <p class="mt-3 text-[11px] text-muted-foreground">
+              总量 {{ formatMiB(opsStatus.storage.totalMiB) }}；已用 {{ opsStatus.storage.usedPct ?? "-" }}%
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-border bg-muted/20 p-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2 text-xs font-medium">
+                <ServerCog class="h-3.5 w-3.5 text-brand" aria-hidden="true" /> 发布
+              </span>
+              <Pill :tone="opsTone(opsStatus.release.ok)" class="px-2 py-1">
+                {{ opsStatus.release.present ? "已记录" : "未记录" }}
+              </Pill>
+            </div>
+            <p class="mt-3 text-[11px] text-muted-foreground">
+              {{ opsStatus.release.version || opsStatus.release.commit || "暂无版本" }} ·
+              {{ formatDateTime(opsStatus.release.deployedAt) }}
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-border bg-muted/20 p-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2 text-xs font-medium">
+                <ShieldCheck class="h-3.5 w-3.5 text-brand" aria-hidden="true" /> 安全配置
+              </span>
+              <Pill :tone="opsTone(opsStatus.security.ok)" class="px-2 py-1">
+                {{ opsLabel(opsStatus.security.ok) }}
+              </Pill>
+            </div>
+            <p class="mt-3 text-[11px] text-muted-foreground">
+              {{ opsStatus.security.checks.nodeEnvProduction ? "生产模式" : "非生产模式" }}；日志
+              {{ opsStatus.security.checks.logToFile ? "落盘" : "未落盘" }}
+            </p>
+          </div>
+        </div>
+
+        <div class="grid gap-3 lg:grid-cols-[1fr_1fr]">
+          <div class="rounded-lg border border-border bg-background p-3">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="text-xs font-medium">最近错误摘要</h4>
+              <span class="text-[11px] text-muted-foreground">{{ opsStatus.logs.errorCount }} 条</span>
+            </div>
+            <div class="mt-3 space-y-2">
+              <p v-if="opsStatus.logs.recentErrors.length === 0" class="text-xs text-muted-foreground">
+                未发现近期 ERROR 日志。
+              </p>
+              <div
+                v-for="item in opsStatus.logs.recentErrors"
+                :key="item.timestamp + item.summary"
+                class="rounded-md bg-muted/35 px-3 py-2 text-xs"
+              >
+                <div class="text-[11px] text-muted-foreground">{{ formatDateTime(item.timestamp) }}</div>
+                <div class="mt-0.5 break-words">{{ item.summary }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded-lg border border-border bg-background p-3">
+            <h4 class="text-xs font-medium">处理建议</h4>
+            <div class="mt-3 space-y-2">
+              <p v-if="opsStatus.recommendations.length === 0" class="text-xs text-muted-foreground">
+                暂无建议，当前运维状态良好。
+              </p>
+              <div
+                v-for="item in opsStatus.recommendations"
+                :key="item.severity + item.message"
+                class="flex items-start gap-2 rounded-md bg-muted/35 px-3 py-2 text-xs"
+              >
+                <Pill
+                  :tone="item.severity === 'critical' ? 'danger' : item.severity === 'warning' ? 'warn' : 'info'"
+                  class="shrink-0 px-2 py-0.5 text-[10px]"
+                >
+                  {{ item.severity }}
+                </Pill>
+                <span class="leading-relaxed">{{ item.message }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="isOwner" class="rounded-lg border border-border bg-background p-3">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="text-xs font-medium">最近审计</h4>
+            <span class="text-[11px] text-muted-foreground">仅老板/管理员可见</span>
+          </div>
+          <div class="mt-3 grid gap-2 md:grid-cols-2">
+            <p v-if="recentAudit.length === 0" class="text-xs text-muted-foreground">暂无审计记录。</p>
+            <div
+              v-for="item in recentAudit"
+              :key="item.timestamp + item.action"
+              class="rounded-md bg-muted/35 px-3 py-2 text-xs"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-medium">{{ item.action }}</span>
+                <span class="text-[11px] text-muted-foreground">{{ formatDateTime(item.timestamp) }}</span>
+              </div>
+              <p class="mt-1 truncate text-[11px] text-muted-foreground">
+                {{ item.userId }} · {{ item.result || "success" }}
+              </p>
+            </div>
+          </div>
+        </div>
       </div>
     </Card>
 

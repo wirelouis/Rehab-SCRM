@@ -40,6 +40,8 @@ services:
       - ./data/workspace:/app/data
       - ./data/logs:/app/data/logs
       - ./data/snapshots:/app/data/snapshots
+      - ./data/backups:/app/data/backups:ro
+      - ./data/releases:/app/data/releases:ro
     healthcheck:
       test:
         [

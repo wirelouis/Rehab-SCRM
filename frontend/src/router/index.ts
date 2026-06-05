@@ -9,6 +9,7 @@ declare module "vue-router" {
     public?: boolean;
     role?: Role;
     permission?: string;
+    permissionAny?: string[];
     title?: string;
   }
 }
@@ -72,7 +73,7 @@ export const router = createRouter({
         {
           path: "settings",
           name: "settings",
-          meta: { title: "系统设置", permission: "settings.view" },
+          meta: { title: "系统设置", permissionAny: ["settings.view", "ops.view"] },
           component: () => import("@/views/SettingsView.vue"),
         },
       ],
@@ -99,6 +100,13 @@ router.beforeEach(async (to) => {
   }
   if (to.meta.permission && auth.role) {
     if (auth.role !== "owner" && !workspace.roleHasPermission(auth.role, to.meta.permission)) {
+      ui.flash("当前角色无权限访问该页面", "danger");
+      return { name: "dashboard" };
+    }
+  }
+  if (to.meta.permissionAny && auth.role) {
+    const allowed = to.meta.permissionAny.some((permission) => workspace.roleHasPermission(auth.role!, permission));
+    if (auth.role !== "owner" && !allowed) {
       ui.flash("当前角色无权限访问该页面", "danger");
       return { name: "dashboard" };
     }

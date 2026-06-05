@@ -59,6 +59,7 @@ describe("workspace store", () => {
     expect(store.customers).toHaveLength(0);
     expect(store.tasks).toHaveLength(0);
     expect(store.permissions.owner).toContain("analytics.view");
+    expect(store.permissions.owner).toContain("ops.view");
   });
 
   it("addCustomer appends and logs activity", async () => {

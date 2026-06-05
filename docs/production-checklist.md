@@ -90,6 +90,7 @@ npm run status:prod
 ```
 
 - [ ] `status:prod` 中 `/api/ready` 返回通过。
+- [ ] `status:prod` 输出 Ready、Database、Backup、Release、Storage、Logs、Security 分区。
 - [ ] `docker compose ps` 中 `backend`、`frontend`、`backup` 均为运行状态。
 - [ ] `backend` `/ready` 健康检查通过，日志中没有生产环境空数据、数据库初始化或加密配置错误。
 - [ ] 浏览器可以通过 HTTPS 域名访问系统。
@@ -136,6 +137,9 @@ npm run restore:prod -- data/backups/rehab-scrm-YYYYMMDD-HHMMSS.tar.gz --confirm
 - [ ] 设置页 AI Key 未改动时保持 masked 状态，不会把 `******abcd` 当作明文保存。
 - [ ] 输入新的明文 AI Key 后，测试连接使用最新配置。
 - [ ] owner 可以看到用户管理和系统设置；运营、治疗师只看到自己权限范围内的入口。
+- [ ] owner 可以在“系统设置 → 部署与运维”看到服务就绪、数据库 quick_check、备份新鲜度、磁盘空间、release、安全配置和错误摘要。
+- [ ] 如需运营管理员协助运维，已在角色权限中授予 `查看运维状态`；未授权角色无法访问 `/ops/status`。
+- [ ] owner 可以看到最近审计摘要，非 owner 不展示审计记录。
 
 ## 8. CI 和发布门禁
 

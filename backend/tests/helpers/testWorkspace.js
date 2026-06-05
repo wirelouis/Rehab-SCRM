@@ -55,6 +55,7 @@ function createTestWorkspace(overrides = {}) {
         "users.manage",
         "ai.manage",
         "sync.manage",
+        "ops.view",
         "settings.view",
       ],
       operations: [

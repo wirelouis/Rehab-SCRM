@@ -44,6 +44,7 @@ node init-admin.js --help
 - `GET /live`：进程存活检查
 - `GET /ready`：数据库、关键配置和首次初始化 readiness 检查
 - `GET /health`：兼容旧探针的轻量健康检查，不返回 workspace 详情
+- `GET /ops/status`：部署与运维状态，仅 owner 或 `ops.view` 可访问
 - `POST /auth/login`：登录并下发 HttpOnly Cookie
 - `GET /auth/session`：通过 Cookie 校验会话
 - `POST /auth/logout`：退出登录

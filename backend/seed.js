@@ -25,6 +25,7 @@ module.exports = function seedWorkspace() {
         "users.manage",
         "ai.manage",
         "sync.manage",
+        "ops.view",
         "settings.view",
       ],
       operations: [

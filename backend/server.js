@@ -23,6 +23,7 @@ const {
 const audit = require("./lib/audit");
 const enc = require("./lib/crypto");
 const aiProxy = require("./lib/ai");
+const opsStatus = require("./lib/opsStatus");
 const { sanitizeUser, sanitizeWorkspace } = require("./lib/sanitize");
 
 const PORT = Number(process.env.PORT || 3030);
@@ -1339,6 +1340,23 @@ router.add("GET", "/activities", (ctx) => {
     paginate(list, ctx.url.searchParams.get("page"), ctx.url.searchParams.get("pageSize")),
     ctx.req
   );
+});
+
+// ─── Operations status ───
+router.add("GET", "/ops/status", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  if (!requirePermission(ctx, session, "ops.view")) return;
+
+  const payload = opsStatus.buildOpsStatus();
+  audit.record({
+    userId: session.userId,
+    action: "ops.status.read",
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+    result: payload.ok ? "success" : "warning",
+  });
+  sendJson(ctx.res, 200, payload, ctx.req);
 });
 
 // ─── PATCH endpoints ───

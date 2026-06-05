@@ -84,6 +84,37 @@ function localToday() {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+function writeOpsArtifacts() {
+  const now = new Date().toISOString();
+  fs.mkdirSync(path.join(dataDir, "backups"), { recursive: true });
+  fs.mkdirSync(path.join(dataDir, "releases"), { recursive: true });
+  fs.mkdirSync(path.join(dataDir, "logs"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dataDir, "backups", ".backup-status.json"),
+    JSON.stringify(
+      {
+        lastAttemptAt: now,
+        lastSuccessAt: now,
+        lastFailureAt: "",
+        archive: "C:/secret/backups/rehab-scrm-test.tar.gz",
+        error: "",
+        includes: ["workspace"],
+        sqliteBackupUsed: true,
+      },
+      null,
+      2
+    )
+  );
+  fs.writeFileSync(
+    path.join(dataDir, "releases", "current.json"),
+    JSON.stringify({ version: "test-version", deployedAt: now, commit: "abcdef1234567890" }, null, 2)
+  );
+  fs.writeFileSync(
+    path.join(dataDir, "logs", `server-${localToday()}.log`),
+    `[${localToday()} 10:00:00] ERROR Failed to notify 13812345678\n`
+  );
+}
+
 function stopProcess(proc) {
   return new Promise((resolve) => {
     if (!proc || proc.killed) return resolve();
@@ -165,6 +196,36 @@ test("health endpoints separate liveness, readiness, and legacy health payload",
   assert.equal(Object.hasOwn(health.body, "workspaceCode"), false);
   assert.equal(Object.hasOwn(health.body, "summary"), false);
   assert.equal(Object.hasOwn(health.body, "checks"), false);
+});
+
+test("ops status handles missing optional production artifacts and records audit", async () => {
+  const cookie = await login();
+  const status = await request("GET", "/ops/status", { cookie });
+  assert.equal(status.status, 200);
+  assert.equal(status.body.readiness.checks.database, true);
+  assert.equal(status.body.database.quickCheck, true);
+  assert.equal(status.body.backup.status, "missing");
+  assert.equal(status.body.release.present, false);
+  assert.equal(Array.isArray(status.body.recommendations), true);
+  assert.equal(JSON.stringify(status.body).includes("ENCRYPTION_KEY"), false);
+
+  const auditLog = await request("GET", "/audit?page=1&pageSize=20", { cookie });
+  assert.equal(auditLog.status, 200);
+  assert.ok(auditLog.body.items.some((item) => item.action === "ops.status.read"));
+});
+
+test("ops status summarizes artifacts without leaking full paths or raw PII", async () => {
+  writeOpsArtifacts();
+  const cookie = await login();
+  const status = await request("GET", "/ops/status", { cookie });
+  assert.equal(status.status, 200);
+  assert.equal(status.body.backup.status, "healthy");
+  assert.equal(status.body.backup.archiveFile, "rehab-scrm-test.tar.gz");
+  assert.equal(status.body.release.commit, "abcdef123456");
+  assert.equal(status.body.logs.errorCount, 1);
+  assert.match(status.body.logs.recentErrors[0].summary, /138\*\*\*\*5678/);
+  assert.equal(JSON.stringify(status.body).includes("13812345678"), false);
+  assert.equal(JSON.stringify(status.body).includes("C:/secret"), false);
 });
 
 test("cookie session refreshes via GET /auth/session", async () => {
@@ -733,4 +794,45 @@ test("AI test uses the latest saved AI config", async () => {
   assert.equal(lastAiRequest.authorization, "Bearer sk-integration");
   assert.equal(lastAiRequest.body.model, "integration-model");
   assert.equal(lastAiRequest.body.temperature, 0.2);
+});
+
+test("ops status requires ops.view for non-owner users", async () => {
+  const operationsCookie = await login(TEST_ACCOUNTS.operations.account, TEST_ACCOUNTS.operations.password);
+  const therapistCookie = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
+
+  const anonymous = await request("GET", "/ops/status");
+  assert.equal(anonymous.status, 401);
+
+  const denied = await request("GET", "/ops/status", { cookie: operationsCookie });
+  assert.equal(denied.status, 403);
+
+  const therapistDenied = await request("GET", "/ops/status", { cookie: therapistCookie });
+  assert.equal(therapistDenied.status, 403);
+
+  const ownerCookie = await login();
+  const patch = await request("PATCH", "/workspace/permissions", {
+    cookie: ownerCookie,
+    body: {
+      permissions: {
+        owner: [
+          "analytics.view",
+          "customers.view_all",
+          "tasks.view_all",
+          "permissions.manage",
+          "users.manage",
+          "ai.manage",
+          "sync.manage",
+          "ops.view",
+          "settings.view",
+        ],
+        operations: ["customer_pool.manage", "tasks.execute", "settings.view", "ops.view"],
+        therapist: ["customer_detail.view", "tasks.execute", "settings.view"],
+      },
+    },
+  });
+  assert.equal(patch.status, 200);
+
+  const allowed = await request("GET", "/ops/status", { cookie: operationsCookie });
+  assert.equal(allowed.status, 200);
+  assert.ok(allowed.body.checkedAt);
 });

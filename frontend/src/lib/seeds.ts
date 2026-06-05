@@ -118,6 +118,7 @@ export const permissionCatalog = [
       { id: "ai.manage", label: "AI 管理" },
       { id: "ai.generate", label: "AI 生成" },
       { id: "sync.manage", label: "同步管理" },
+      { id: "ops.view", label: "查看运维状态" },
       { id: "settings.view", label: "查看设置" },
     ],
   },
@@ -132,6 +133,7 @@ export const defaultRolePermissions: Record<Role, string[]> = {
     "permissions.manage",
     "ai.manage",
     "sync.manage",
+    "ops.view",
     "settings.view",
   ],
   operations: [
