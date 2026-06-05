@@ -181,6 +181,13 @@ async function mockBackend(page: Page) {
       body: JSON.stringify({ workspace: workspaceState }),
     })
   );
+  await page.route(/.*\/users(?:\?.*)?$/, async (route) => {
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(pageResult(workspaceState.users, new URL(route.request().url()))),
+    });
+  });
   await page.route("**/workspace/sync", (route) =>
     route.fulfill({
       status: 200,
@@ -244,13 +251,30 @@ async function mockBackend(page: Page) {
       body: JSON.stringify({ ok: true, customer, followup }),
     });
   });
-  await page.route(/.*\/tasks(?:\?.*)?$/, (route) =>
-    route.fulfill({
+  await page.route(/.*\/tasks(?:\?.*)?$/, async (route) => {
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON();
+      const task = {
+        ...body,
+        id: `e2e-task-${workspaceState.tasks.length + 1}`,
+        status: body.status || "open",
+        completedAt: body.completedAt || "",
+        createdAt: todayStr,
+      };
+      workspaceState.tasks.unshift(task);
+      return route.fulfill({
+        status: 201,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, task }),
+      });
+    }
+
+    return route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(pageResult(filteredTasks(new URL(route.request().url())), new URL(route.request().url()))),
-    })
-  );
+    });
+  });
   await page.route(/.*\/activities(?:\?.*)?$/, (route) =>
     route.fulfill({
       status: 200,

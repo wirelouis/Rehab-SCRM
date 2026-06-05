@@ -25,6 +25,10 @@ const workspace = useWorkspaceStore();
 const ui = useUIStore();
 const auth = useAuthStore();
 const maskPhone = computed(() => auth.role !== "owner");
+const canManageCustomers = computed(() => {
+  if (auth.role === "owner") return true;
+  return auth.role ? workspace.roleHasPermission(auth.role, "customer_pool.manage") : false;
+});
 
 const search = ref("");
 const stageFilter = ref<string>("all");
@@ -201,7 +205,7 @@ onMounted(() => {
         <h1 class="text-2xl font-light tracking-tight">客户管理</h1>
         <p class="mt-1 text-sm text-muted-foreground leading-relaxed">维护客户档案、阶段、风险与跟进节奏</p>
       </div>
-      <Button v-permission="'customer_pool.manage'" variant="brand" @click="openNew">
+      <Button v-if="canManageCustomers" variant="brand" @click="openNew">
         <Plus class="h-4 w-4" aria-hidden="true" />
         新建客户
       </Button>
@@ -235,13 +239,7 @@ onMounted(() => {
               : '试试调整搜索条件或清空筛选项。'
           "
         >
-          <Button
-            v-if="isInitialEmpty"
-            v-permission="'customer_pool.manage'"
-            variant="brand"
-            size="sm"
-            @click="openNew"
-          >
+          <Button v-if="isInitialEmpty && canManageCustomers" variant="brand" size="sm" @click="openNew">
             新建客户
           </Button>
         </EmptyState>
