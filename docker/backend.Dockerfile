@@ -1,10 +1,24 @@
-FROM node:20-alpine
+FROM node:20-bookworm-slim AS deps
 
 WORKDIR /app
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
 
 COPY backend/package.json backend/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
+FROM node:20-bookworm-slim AS runner
+
+WORKDIR /app
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates libstdc++6 \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY backend/package.json backend/package-lock.json ./
 COPY backend/ ./
 
 RUN mkdir -p data/logs data/snapshots
