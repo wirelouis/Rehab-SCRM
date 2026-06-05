@@ -47,6 +47,11 @@ export async function getPermissions() {
   return result.permissions;
 }
 
+export async function getOnboarding() {
+  const result = await request<{ onboarding: WorkspaceData["onboarding"] }>("/workspace/onboarding");
+  return result.onboarding;
+}
+
 export function patchAi(ai: Partial<WorkspaceData["ai"]>) {
   return request<{ ok: true; ai: Partial<WorkspaceData["ai"]> }>("/workspace/ai", {
     method: "PATCH",
@@ -55,9 +60,19 @@ export function patchAi(ai: Partial<WorkspaceData["ai"]>) {
 }
 
 export function patchPermissions(permissions: WorkspaceData["permissions"]) {
-  return request<{ ok: true; permissions: WorkspaceData["permissions"] }>("/workspace/permissions", {
+  return request<{ ok: true; permissions: WorkspaceData["permissions"]; onboarding?: WorkspaceData["onboarding"] }>(
+    "/workspace/permissions",
+    {
+      method: "PATCH",
+      body: JSON.stringify({ permissions }),
+    }
+  );
+}
+
+export function patchOnboarding(onboarding: Partial<WorkspaceData["onboarding"]>) {
+  return request<{ ok: true; onboarding: WorkspaceData["onboarding"] }>("/workspace/onboarding", {
     method: "PATCH",
-    body: JSON.stringify({ permissions }),
+    body: JSON.stringify(onboarding),
   });
 }
 
@@ -70,6 +85,10 @@ export interface CustomerListParams {
   search?: string;
   stage?: string;
   status?: string;
+  therapistId?: string;
+  operationsOwnerId?: string;
+  renewalIntent?: string;
+  riskLevel?: string | number;
 }
 
 function query(params: Record<string, string | number | undefined>) {
@@ -83,7 +102,17 @@ function query(params: Record<string, string | number | undefined>) {
 
 export function listCustomers(params: CustomerListParams = {}) {
   return request<PaginatedResponse<Customer>>(
-    `/customers${query({ page: params.page, pageSize: params.pageSize, search: params.search, stage: params.stage, status: params.status })}`
+    `/customers${query({
+      page: params.page,
+      pageSize: params.pageSize,
+      search: params.search,
+      stage: params.stage,
+      status: params.status,
+      therapistId: params.therapistId,
+      operationsOwnerId: params.operationsOwnerId,
+      renewalIntent: params.renewalIntent,
+      riskLevel: params.riskLevel,
+    })}`
   );
 }
 
@@ -100,9 +129,17 @@ export async function getCustomer(id: string): Promise<Customer> {
   return result.customer;
 }
 
+export async function patchCustomer(customerId: string, patch: Partial<Customer>): Promise<Customer> {
+  const result = await request<{ ok: true; customer: Customer }>(`/customers/${customerId}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+  return result.customer;
+}
+
 export async function addFollowup(
   customerId: string,
-  followup: { date: string; content: string }
+  followup: Omit<Followup, "id">
 ): Promise<{ customer: Customer; followup: Followup }> {
   const result = await request<{ ok: true; customer: Customer; followup: Followup }>(
     `/customers/${customerId}/followups`,
@@ -122,6 +159,8 @@ export interface TaskListParams {
   search?: string;
   status?: string;
   customerId?: string;
+  type?: string;
+  assignedRole?: string;
   assignedUserId?: string;
   priority?: string;
 }
@@ -135,6 +174,8 @@ export function listTasks(params: TaskListParams = {}) {
       search: params.search,
       status: params.status,
       customerId: params.customerId,
+      type: params.type,
+      assignedRole: params.assignedRole,
       assignedUserId: params.assignedUserId,
       priority: params.priority,
     })}`

@@ -158,6 +158,37 @@ test("created user is visible from GET /users", async () => {
   assert.equal(list.body.items[0].password, undefined);
 });
 
+test("customer creation accepts empty assignment and rejects stale user refs", async () => {
+  const cookie = await login();
+
+  const blank = await request("POST", "/customers", {
+    cookie,
+    body: {
+      name: "Unassigned Customer",
+      stage: "初诊建档",
+      status: "待跟进",
+      riskLevel: 2,
+      operationsOwnerId: "",
+      therapistId: "",
+    },
+  });
+  assert.equal(blank.status, 201, `customer create failed: ${JSON.stringify(blank.body)}`);
+  assert.equal(blank.body.customer.operationsOwnerId, "");
+  assert.equal(blank.body.customer.therapistId, "");
+
+  const stale = await request("POST", "/customers", {
+    cookie,
+    body: {
+      name: "Stale Ref Customer",
+      stage: "初诊建档",
+      status: "待跟进",
+      operationsOwnerId: "missing-user-id",
+    },
+  });
+  assert.equal(stale.status, 400);
+  assert.match(stale.body.message, /负责运营不存在/);
+});
+
 test("created customer and task are visible from paginated lists", async () => {
   const cookie = await login();
 
@@ -185,12 +216,18 @@ test("created customer and task are visible from paginated lists", async () => {
       status: "治疗中",
       riskLevel: 2,
       issue: "shoulder",
+      assessment: "range limited",
       goal: "mobility",
+      contraindications: "avoid heavy load",
+      nextFollowupDate: "2026-06-06",
+      nextTreatmentDate: "2026-06-07",
       tags: ["integration"],
       operationsOwnerId: TEST_ACCOUNTS.owner.id,
       therapistId: user.body.user.id,
       packageValue: 0,
       expectedRenewalValue: 0,
+      renewalIntent: "未评估",
+      riskReason: "",
       lastVisit: "2026-06-04",
       adherence: "中",
       intentScore: 80,
@@ -206,7 +243,7 @@ test("created customer and task are visible from paginated lists", async () => {
     body: {
       customerId: customer.body.customer.id,
       title: "Flow Task",
-      type: "integration",
+      type: "复诊提醒",
       dueDate: "2026-06-05",
       priority: "medium",
       status: "open",
@@ -221,11 +258,53 @@ test("created customer and task are visible from paginated lists", async () => {
   assert.equal(customers.status, 200);
   assert.equal(customers.body.total, 1);
   assert.equal(customers.body.items[0].id, customer.body.customer.id);
+  assert.equal(customers.body.items[0].assessment, "range limited");
+  assert.equal(customers.body.items[0].nextFollowupDate, "2026-06-06");
+
+  const patchCustomer = await request("PATCH", `/customers/${customer.body.customer.id}`, {
+    cookie,
+    body: {
+      nextFollowupDate: "2026-06-08",
+      nextTreatmentDate: "2026-06-09",
+      renewalIntent: "有意向",
+      riskReason: "连续两次未按计划到店",
+    },
+  });
+  assert.equal(patchCustomer.status, 200);
+  assert.equal(patchCustomer.body.customer.nextFollowupDate, "2026-06-08");
+  assert.equal(patchCustomer.body.customer.renewalIntent, "有意向");
+
+  const followup = await request("POST", `/customers/${customer.body.customer.id}/followups`, {
+    cookie,
+    body: {
+      date: "2026-06-08",
+      type: "回访",
+      summary: "客户反馈训练后疼痛下降",
+      progress: "可完成基础动作",
+      attention: "避免过度负重",
+      feeling: "信心提升",
+      plan: "三天后确认复诊时间",
+    },
+  });
+  assert.equal(followup.status, 201);
+  assert.equal(followup.body.followup.summary, "客户反馈训练后疼痛下降");
+  assert.equal(followup.body.customer.lastVisit, "2026-06-08");
 
   const tasks = await request("GET", "/tasks?search=Flow&page=1&pageSize=20", { cookie });
   assert.equal(tasks.status, 200);
   assert.equal(tasks.body.total, 1);
   assert.equal(tasks.body.items[0].id, task.body.task.id);
+
+  const filteredTasks = await request(
+    "GET",
+    `/tasks?customerId=${customer.body.customer.id}&type=${encodeURIComponent("复诊提醒")}&assignedUserId=${
+      user.body.user.id
+    }&status=open&page=1&pageSize=20`,
+    { cookie }
+  );
+  assert.equal(filteredTasks.status, 200);
+  assert.equal(filteredTasks.body.total, 1);
+  assert.equal(filteredTasks.body.items[0].id, task.body.task.id);
 
   const patchTask = await request("PATCH", `/tasks/${task.body.task.id}`, {
     cookie,
@@ -266,6 +345,40 @@ test("granular workspace config endpoints are readable without full workspace ex
   const ai = await request("GET", "/workspace/ai", { cookie });
   assert.equal(ai.status, 200);
   assert.equal(ai.body.ai.apiKey, "");
+
+  const onboarding = await request("GET", "/workspace/onboarding", { cookie });
+  assert.equal(onboarding.status, 200);
+  assert.equal(onboarding.body.onboarding.permissionsReviewedAt, "");
+});
+
+test("onboarding permission review can be confirmed and is invalidated after permission changes", async () => {
+  const cookie = await login();
+
+  const confirmedAt = "2026-06-05T08:00:00.000Z";
+  const confirm = await request("PATCH", "/workspace/onboarding", {
+    cookie,
+    body: { permissionsReviewedAt: confirmedAt },
+  });
+  assert.equal(confirm.status, 200);
+  assert.equal(confirm.body.onboarding.permissionsReviewedAt, confirmedAt);
+
+  const permissions = await request("PATCH", "/workspace/permissions", {
+    cookie,
+    body: {
+      permissions: {
+        owner: ["users.manage", "permissions.manage"],
+        operations: ["tasks.execute"],
+        therapist: ["customer_detail.view"],
+      },
+    },
+  });
+  assert.equal(permissions.status, 200);
+  assert.equal(permissions.body.onboarding.permissionsReviewedAt, "");
+  assert.ok(permissions.body.onboarding.permissionsChangedAt);
+
+  const onboarding = await request("GET", "/workspace/onboarding", { cookie });
+  assert.equal(onboarding.status, 200);
+  assert.equal(onboarding.body.onboarding.permissionsReviewedAt, "");
 });
 
 test("AI test uses the latest saved AI config", async () => {

@@ -5,6 +5,7 @@ const ROLES = ["owner", "operations", "therapist"];
 const PRIORITIES = ["critical", "high", "medium", "low"];
 const TASK_STATUSES = ["open", "done"];
 const ADHERENCES = ["高", "中", "低", ""];
+const RENEWAL_INTENTS = ["", "未评估", "暂无意向", "观望中", "有意向", "高意向", "已续费", "已拒绝"];
 
 const TEXT_SHORT = 128;
 const TEXT_MED = 512;
@@ -67,12 +68,18 @@ const CUSTOMER_FIELDS = {
   status: (v) => (STATUSES.includes(v) ? null : "status 取值非法"),
   riskLevel: (v) => (isInt(v, 1, 5) ? null : "riskLevel 必须为 1-5 的整数"),
   issue: (v) => (isString(v, TEXT_LONG) ? null : "issue 长度超限"),
+  assessment: (v) => (isString(v, TEXT_LONG) ? null : "assessment 长度超限"),
   goal: (v) => (isString(v, TEXT_LONG) ? null : "goal 长度超限"),
+  contraindications: (v) => (isString(v, TEXT_LONG) ? null : "contraindications 长度超限"),
+  nextFollowupDate: (v) => (isDateStr(v) ? null : "nextFollowupDate 日期格式错误"),
+  nextTreatmentDate: (v) => (isDateStr(v) ? null : "nextTreatmentDate 日期格式错误"),
   tags: (v) => (isStringArray(v) ? null : "tags 必须是字符串数组"),
   operationsOwnerId: (v) => (isString(v, TEXT_SHORT) ? null : "operationsOwnerId 格式错误"),
   therapistId: (v) => (isString(v, TEXT_SHORT) ? null : "therapistId 格式错误"),
   packageValue: (v) => (isFiniteNumber(v, 0, 1e9) ? null : "packageValue 必须是非负数"),
   expectedRenewalValue: (v) => (isFiniteNumber(v, 0, 1e9) ? null : "expectedRenewalValue 必须是非负数"),
+  renewalIntent: (v) => (RENEWAL_INTENTS.includes(v) ? null : "renewalIntent 取值非法"),
+  riskReason: (v) => (isString(v, TEXT_LONG) ? null : "riskReason 长度超限"),
   lastVisit: (v) => (isDateStr(v) ? null : "lastVisit 日期格式错误"),
   adherence: (v) => (ADHERENCES.includes(v) ? null : "adherence 取值非法"),
   intentScore: (v) => (isInt(v, 0, 100) ? null : "intentScore 必须为 0-100 的整数"),
@@ -214,6 +221,24 @@ function validateAiPatch(body) {
   return null;
 }
 
+// ─── Onboarding PATCH ───
+const ONBOARDING_FIELDS = {
+  permissionsReviewedAt: (v) => (isString(v, TEXT_SHORT) ? null : "permissionsReviewedAt 格式错误"),
+  completedAt: (v) => (isString(v, TEXT_SHORT) ? null : "completedAt 格式错误"),
+};
+
+function validateOnboardingPatch(body) {
+  if (!isObject(body)) return "请求体格式错误";
+  const keys = Object.keys(body);
+  if (keys.length === 0) return "没有要更新的字段";
+  for (const key of keys) {
+    if (!(key in ONBOARDING_FIELDS)) return `未知字段：${key}`;
+    const err = ONBOARDING_FIELDS[key](body[key]);
+    if (err) return err;
+  }
+  return null;
+}
+
 // ─── Workspace sync ───
 // 整体结构校验：拒绝非法 customers/tasks/users 数组，避免脏数据落盘。
 function validateSync(body) {
@@ -224,6 +249,7 @@ function validateSync(body) {
   if (ws.meta !== undefined && !isObject(ws.meta)) return "workspace.meta 必须是对象";
   if (ws.ai !== undefined && !isObject(ws.ai)) return "workspace.ai 必须是对象";
   if (ws.permissions !== undefined && !isObject(ws.permissions)) return "workspace.permissions 必须是对象";
+  if (ws.onboarding !== undefined && !isObject(ws.onboarding)) return "workspace.onboarding 必须是对象";
 
   if (ws.users !== undefined) {
     if (!Array.isArray(ws.users)) return "workspace.users 必须是数组";
@@ -305,6 +331,7 @@ module.exports = {
   validateTaskCreate,
   validateMetaPatch,
   validateAiPatch,
+  validateOnboardingPatch,
   validateUserCreate,
   validatePasswordChange,
   // 暴露常量便于测试 / 复用

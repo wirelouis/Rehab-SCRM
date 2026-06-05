@@ -23,12 +23,18 @@ function seedCustomer(over: Partial<Customer> = {}): Omit<Customer, "id" | "foll
     status: "待跟进",
     riskLevel: 3,
     issue: "腰椎",
+    assessment: "",
     goal: "缓解",
+    contraindications: "",
+    nextFollowupDate: "",
+    nextTreatmentDate: "",
     tags: [],
     operationsOwnerId: "",
     therapistId: "",
     packageValue: 0,
     expectedRenewalValue: 0,
+    renewalIntent: "未评估",
+    riskReason: "",
     lastVisit: today(),
     adherence: "中",
     intentScore: 60,
@@ -83,14 +89,14 @@ describe("workspace store", () => {
     expect(fresh?.lastVisit).toBe("2024-06-01");
   });
 
-  it("completeTask marks done and creates follow-up task for 回访排期", async () => {
+  it("completeTask marks done and only creates follow-up when requested", async () => {
     const store = useWorkspaceStore();
     const c = await store.addCustomer(seedCustomer());
     const task: Task = {
       id: "task-1",
       customerId: c.id,
       title: "首次回访",
-      type: "回访排期",
+      type: "客户回访",
       dueDate: today(),
       priority: "high",
       status: "open",
@@ -104,7 +110,17 @@ describe("workspace store", () => {
     await store.completeTask("task-1", "Alice");
     const done = store.tasks.find((t) => t.id === "task-1");
     expect(done?.status).toBe("done");
-    const seedTask = store.tasks.find((t) => t.type === "训练复盘");
+    expect(store.tasks.find((t) => t.type === "治疗记录复盘")).toBeUndefined();
+
+    const nextTask: Task = {
+      ...task,
+      id: "task-2",
+      status: "open",
+      completedAt: "",
+    };
+    store.data.tasks.push(nextTask);
+    await store.completeTask("task-2", "Alice", { createNext: true });
+    const seedTask = store.tasks.find((t) => t.type === "治疗记录复盘");
     expect(seedTask).toBeDefined();
     expect(seedTask?.status).toBe("open");
   });
@@ -115,7 +131,7 @@ describe("workspace store", () => {
       id: "task-2",
       customerId: "c1",
       title: "回访",
-      type: "回访",
+      type: "客户回访",
       dueDate: today(),
       priority: "medium",
       status: "open",

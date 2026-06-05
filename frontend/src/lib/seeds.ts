@@ -16,7 +16,7 @@ export const routeMeta: Record<RouteName, string> = {
 
 export const roleMeta: Record<Role, { label: string; tone: string; nav: RouteName[]; dashboardTitle: string }> = {
   owner: {
-    label: "门店老板",
+    label: "老板/管理员",
     tone: "amber",
     nav: ["dashboard", "analytics", "customers", "tasks", "users", "settings"],
     dashboardTitle: "经营驾驶舱",
@@ -35,8 +35,35 @@ export const roleMeta: Record<Role, { label: string; tone: string; nav: RouteNam
   },
 };
 
+export const roleDescriptions: Record<Role, { summary: string; scope: string; example: string }> = {
+  owner: {
+    summary: "负责系统设置、团队账号、权限配置和经营数据。",
+    scope: "适合门店负责人或受托管理员。",
+    example: "通常只有 1-2 个账号。",
+  },
+  operations: {
+    summary: "负责客户跟进、回访提醒、续费沟通和任务执行。",
+    scope: "适合前台、客服、运营或院长助理。",
+    example: "可以处理客户池和日常跟进。",
+  },
+  therapist: {
+    summary: "负责治疗计划、复诊安排、康复反馈和客户记录。",
+    scope: "适合康复治疗师、评估师或训练师。",
+    example: "通常只看与自己相关的客户和任务。",
+  },
+};
+
 export const stageOptions = ["初诊建档", "适应期", "改善期", "巩固期", "续费沟通"] as const;
 export const statusOptions = ["待跟进", "治疗中", "待续费", "高风险", "已预约"] as const;
+export const renewalIntentOptions = ["未评估", "暂无意向", "观望中", "有意向", "高意向", "已续费", "已拒绝"] as const;
+export const taskTypeOptions = [
+  "客户跟进",
+  "客户回访",
+  "复诊/治疗提醒",
+  "治疗记录复盘",
+  "续费沟通",
+  "风险处理",
+] as const;
 
 export type Stage = (typeof stageOptions)[number];
 export type Status = (typeof statusOptions)[number];
@@ -86,6 +113,7 @@ export const permissionCatalog = [
     id: "system",
     label: "系统",
     items: [
+      { id: "users.manage", label: "用户管理" },
       { id: "permissions.manage", label: "权限管理" },
       { id: "ai.manage", label: "AI 管理" },
       { id: "ai.generate", label: "AI 生成" },
@@ -100,6 +128,7 @@ export const defaultRolePermissions: Record<Role, string[]> = {
     "analytics.view",
     "customers.view_all",
     "tasks.view_all",
+    "users.manage",
     "permissions.manage",
     "ai.manage",
     "sync.manage",

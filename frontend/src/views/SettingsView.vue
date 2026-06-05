@@ -1,10 +1,11 @@
 ﻿<script setup lang="ts">
-import { computed, ref } from "vue";
-import { RotateCcw, Plug, Download, Upload, AlertTriangle } from "lucide-vue-next";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useRoute } from "vue-router";
+import { RotateCcw, Plug, Download, Upload, AlertTriangle, CheckCircle2 } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useUIStore } from "@/stores/ui";
 import { usePermissions } from "@/composables/usePermissions";
-import { permissionCatalog, roleMeta, type Role } from "@/lib/seeds";
+import { permissionCatalog, roleDescriptions, roleMeta, type Role } from "@/lib/seeds";
 import { formatDateTime, today } from "@/composables/useDates";
 import { testConnection } from "@/api/ai";
 import Card from "@/components/ui/Card.vue";
@@ -18,12 +19,29 @@ import { cn } from "@/lib/utils";
 
 const workspace = useWorkspaceStore();
 const ui = useUIStore();
+const route = useRoute();
 const { canManagePermissions, canManageAi, canManageSync, isOwner } = usePermissions();
 
 // --- 权限编辑器
 const selectedRole = ref<Role>("owner");
 const roleKeys = Object.keys(roleMeta) as Role[];
 const enabledCount = computed(() => (workspace.permissions[selectedRole.value] || []).length);
+const permissionConfirming = ref(false);
+const permissionReviewed = computed(() => {
+  const reviewedAt = workspace.onboarding.permissionsReviewedAt;
+  const changedAt = workspace.onboarding.permissionsChangedAt;
+  if (!reviewedAt) return false;
+  if (!changedAt) return true;
+  return new Date(reviewedAt).getTime() >= new Date(changedAt).getTime();
+});
+const permissionReviewText = computed(() => {
+  if (permissionReviewed.value) return `已确认：${formatDateTime(workspace.onboarding.permissionsReviewedAt)}`;
+  if (workspace.onboarding.permissionsChangedAt) {
+    return `权限在 ${formatDateTime(workspace.onboarding.permissionsChangedAt)} 调整过，需要重新确认。`;
+  }
+  return "还没有完成角色权限确认。";
+});
+const showPermissionGuideConfirm = computed(() => route.query.guide === "1");
 
 function toggle(permId: string) {
   if (!canManagePermissions.value) return;
@@ -33,6 +51,35 @@ function resetRole() {
   workspace.resetRolePermissions(selectedRole.value);
   ui.flash(`已恢复${roleMeta[selectedRole.value].label}默认权限`, "success");
 }
+async function confirmPermissions() {
+  if (!canManagePermissions.value) return;
+  permissionConfirming.value = true;
+  try {
+    const savedRemote = await workspace.confirmPermissionsReviewed();
+    ui.flash(savedRemote ? "角色权限已确认" : "已在本地记录权限确认，连接备份服务后请再保存", "success");
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "权限确认失败", "danger");
+  } finally {
+    permissionConfirming.value = false;
+  }
+}
+
+async function scrollToRequestedSection() {
+  await nextTick();
+  const section = typeof route.query.section === "string" ? route.query.section : "";
+  const idMap: Record<string, string> = {
+    permissions: "settings-permissions",
+    ai: "settings-ai",
+    meta: "settings-meta",
+    sync: "settings-meta",
+  };
+  const target = idMap[section];
+  if (!target) return;
+  document.getElementById(target)?.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+onMounted(scrollToRequestedSection);
+watch(() => route.query.section, scrollToRequestedSection);
 
 // --- AI
 const aiTesting = ref(false);
@@ -43,7 +90,7 @@ async function saveAi() {
   aiSaving.value = true;
   try {
     const ok = await workspace.saveAiToBackend();
-    ui.flash(ok ? "AI 配置已保存" : "后端未连接", ok ? "success" : "danger");
+    ui.flash(ok ? "AI 配置已保存" : "服务未连接", ok ? "success" : "danger");
     return ok;
   } catch (err) {
     ui.flash(err instanceof Error ? err.message : "AI 配置保存失败", "danger");
@@ -58,7 +105,7 @@ async function testAi() {
   try {
     const saved = await workspace.saveAiToBackend();
     if (!saved) {
-      ui.flash("后端未连接，无法测试 AI", "danger");
+      ui.flash("服务未连接，无法测试 AI", "danger");
       return;
     }
     const result = await testConnection({
@@ -79,7 +126,7 @@ async function saveMeta() {
   metaSaving.value = true;
   try {
     const ok = await workspace.saveMetaToBackend();
-    ui.flash(ok ? "门店信息已保存" : "后端未连接", ok ? "success" : "danger");
+    ui.flash(ok ? "门店信息已保存" : "备份服务未连接", ok ? "success" : "danger");
   } catch (err) {
     ui.flash(err instanceof Error ? err.message : "门店信息保存失败", "danger");
   } finally {
@@ -87,26 +134,26 @@ async function saveMeta() {
   }
 }
 
-// --- 同步
+// --- 备份
 const syncBusy = ref<"" | "health" | "pull" | "push">("");
-async function pull() {
+async function restoreFromBackup() {
   syncBusy.value = "pull";
   try {
     const ok = await workspace.pullFromBackend();
-    ui.flash(ok ? "已从后端拉取最新数据" : "尚未配置后端地址", ok ? "success" : "danger");
+    ui.flash(ok ? "已从备份恢复最新数据" : "尚未配置备份地址", ok ? "success" : "danger");
   } catch {
-    ui.flash("拉取失败，请检查后端状态", "danger");
+    ui.flash("从备份恢复失败，请检查备份服务状态", "danger");
   } finally {
     syncBusy.value = "";
   }
 }
-async function push() {
+async function backupToBackend() {
   syncBusy.value = "push";
   try {
     const ok = await workspace.pushToBackend();
-    ui.flash(ok ? "已推送到后端" : "尚未配置后端地址", ok ? "success" : "danger");
+    ui.flash(ok ? "备份已完成" : "尚未配置备份地址", ok ? "success" : "danger");
   } catch {
-    ui.flash("推送失败，请检查后端状态", "danger");
+    ui.flash("备份失败，请检查备份服务状态", "danger");
   } finally {
     syncBusy.value = "";
   }
@@ -138,7 +185,7 @@ function importJson(event: Event) {
 }
 
 function resetData() {
-  if (!window.confirm("确定恢复初始化数据？当前未推送的本地改动将丢失。")) return;
+  if (!window.confirm("确定恢复初始化数据？当前未备份的本地改动将丢失。")) return;
   workspace.resetToSeed();
   ui.flash("已恢复初始化数据", "success");
 }
@@ -148,11 +195,11 @@ function resetData() {
   <div class="space-y-6">
     <div>
       <h1 class="text-2xl font-light tracking-tight">系统设置</h1>
-      <p class="mt-1 text-xs text-muted-foreground">角色权限、AI 接入、门店同步与数据管理</p>
+      <p class="mt-1 text-xs text-muted-foreground">角色权限、AI 接入、门店备份与数据管理</p>
     </div>
 
     <!-- 角色权限 -->
-    <Card class="p-6">
+    <Card id="settings-permissions" class="scroll-mt-24 p-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 class="text-base font-medium">角色权限</h3>
@@ -189,6 +236,9 @@ function resetData() {
           <div class="text-sm">
             <span class="font-medium">{{ roleMeta[selectedRole].label }}</span>
             <span class="ml-2 text-xs text-muted-foreground">已启用 {{ enabledCount }} 项</span>
+            <p class="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
+              {{ roleDescriptions[selectedRole].summary }}{{ roleDescriptions[selectedRole].scope }}
+            </p>
           </div>
           <Button variant="ghost" size="sm" :disabled="!canManagePermissions" @click="resetRole">
             <RotateCcw class="h-3.5 w-3.5" /> 恢复默认
@@ -221,10 +271,47 @@ function resetData() {
           </div>
         </div>
       </div>
+
+      <div v-if="showPermissionGuideConfirm" class="mt-4 rounded-xl border border-border bg-background p-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="flex gap-3">
+            <div
+              :class="
+                cn(
+                  'mt-0.5 flex h-9 w-9 items-center justify-center rounded-lg border',
+                  permissionReviewed
+                    ? 'border-[hsl(var(--ok))]/30 bg-[hsl(var(--ok))]/10 text-[hsl(var(--ok))]'
+                    : 'border-border bg-muted/30 text-muted-foreground'
+                )
+              "
+            >
+              <CheckCircle2 class="h-4 w-4" aria-hidden="true" />
+            </div>
+            <div>
+              <h4 class="text-sm font-medium">基础配置中的权限确认</h4>
+              <p class="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
+                检查三类角色的权限是否符合门店分工。确认后，基础配置向导会把权限这一步标记为已完成。
+              </p>
+              <p class="mt-2 text-xs text-foreground">
+                <span class="text-muted-foreground">当前状态：</span>{{ permissionReviewText }}
+              </p>
+            </div>
+          </div>
+          <Button
+            variant="brand"
+            size="sm"
+            :loading="permissionConfirming"
+            :disabled="!canManagePermissions"
+            @click="confirmPermissions"
+          >
+            确认角色权限已检查
+          </Button>
+        </div>
+      </div>
     </Card>
 
     <!-- AI 接入 -->
-    <Card class="p-6">
+    <Card id="settings-ai" class="scroll-mt-24 p-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 class="text-base font-medium">AI 接入</h3>
@@ -275,15 +362,15 @@ function resetData() {
       <p v-if="!canManageAi" class="mt-3 text-xs text-muted-foreground">当前账号无权修改 AI 配置。</p>
     </Card>
 
-    <!-- 门店与同步 -->
-    <Card v-if="canManageSync" class="p-6">
+    <!-- 门店与备份 -->
+    <Card v-if="canManageSync" id="settings-meta" class="scroll-mt-24 p-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 class="text-base font-medium">门店与同步</h3>
-          <p class="mt-1 text-xs text-muted-foreground">门店基础信息与后端连接配置</p>
+          <h3 class="text-base font-medium">门店与备份</h3>
+          <p class="mt-1 text-xs text-muted-foreground">门店基础信息与备份连接配置</p>
         </div>
         <Pill :tone="workspace.sync.backendConnected ? 'ok' : 'slate'">
-          {{ workspace.sync.backendConnected ? "后端已连接" : "后端未连接" }}
+          {{ workspace.sync.backendConnected ? "备份服务已连接" : "备份服务未连接" }}
         </Pill>
       </div>
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
@@ -296,7 +383,7 @@ function resetData() {
           <Input v-model="workspace.data.meta.branchName" />
         </div>
         <div class="space-y-1.5">
-          <Label>同步接口地址</Label>
+          <Label>备份服务地址</Label>
           <Input v-model="workspace.data.sync.apiBase" placeholder="http://127.0.0.1:3030" />
         </div>
         <div class="space-y-1.5">
@@ -306,11 +393,11 @@ function resetData() {
       </div>
       <div class="mt-4 grid grid-cols-3 gap-3 text-xs">
         <div class="rounded-lg bg-muted/40 px-3 py-2">
-          <div class="text-muted-foreground">同步状态</div>
+          <div class="text-muted-foreground">备份连接</div>
           <div class="mt-0.5 font-medium">{{ workspace.sync.backendConnected ? "已连接" : "未连接" }}</div>
         </div>
         <div class="rounded-lg bg-muted/40 px-3 py-2">
-          <div class="text-muted-foreground">最近同步</div>
+          <div class="text-muted-foreground">最近备份/恢复</div>
           <div class="mt-0.5 font-medium">{{ formatDateTime(workspace.sync.lastSyncedAt) }}</div>
         </div>
         <div class="rounded-lg bg-muted/40 px-3 py-2">
@@ -322,11 +409,11 @@ function resetData() {
         <Button variant="outline" size="sm" :disabled="metaSaving" @click="saveMeta">
           {{ metaSaving ? "保存中..." : "保存门店信息" }}
         </Button>
-        <Button variant="outline" size="sm" :disabled="syncBusy === 'pull'" @click="pull">
-          {{ syncBusy === "pull" ? "拉取中..." : "从后端拉取" }}
+        <Button variant="outline" size="sm" :disabled="syncBusy === 'pull'" @click="restoreFromBackup">
+          {{ syncBusy === "pull" ? "恢复中..." : "从备份恢复" }}
         </Button>
-        <Button variant="brand" size="sm" :disabled="syncBusy === 'push'" @click="push">
-          {{ syncBusy === "push" ? "推送中..." : "推送到后端" }}
+        <Button variant="brand" size="sm" :disabled="syncBusy === 'push'" @click="backupToBackend">
+          {{ syncBusy === "push" ? "备份中..." : "备份" }}
         </Button>
       </div>
     </Card>

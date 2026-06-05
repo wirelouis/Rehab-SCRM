@@ -1,12 +1,23 @@
 ﻿<script setup lang="ts">
 import { computed, reactive, ref, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { CheckCircle2, ExternalLink, CalendarClock, ChevronLeft, ChevronRight, Plus, X } from "lucide-vue-next";
+import {
+  CheckCircle2,
+  ExternalLink,
+  CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  Plus,
+  X,
+  Search,
+} from "lucide-vue-next";
 import { useWorkspaceStore, type Task } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { useUIStore } from "@/stores/ui";
-import { priorityTone, roleMeta, type Role } from "@/lib/seeds";
+import { priorityTone, roleMeta, taskTypeOptions, type Role } from "@/lib/seeds";
 import { formatDate, dueLabel, daysUntil, today } from "@/composables/useDates";
+import * as workspaceApi from "@/api/workspace";
 import Card from "@/components/ui/Card.vue";
 import Button from "@/components/ui/Button.vue";
 import Checkbox from "@/components/ui/Checkbox.vue";
@@ -28,17 +39,32 @@ const ui = useUIStore();
 type FilterKey = "today" | "week" | "overdue" | "all" | "done";
 
 const filter = ref<FilterKey>("today");
+const search = ref("");
+const customerFilter = ref("all");
+const typeFilter = ref("all");
+const assignedUserFilter = ref("all");
 const focusId = ref<string>("");
 const isPulsing = ref(false);
 const page = ref(1);
 const pageSize = 20;
 const drawerOpen = ref(false);
 const creating = ref(false);
+const editingTaskId = ref("");
+const refreshSeq = ref(0);
+const remoteRefreshing = ref(false);
+const lastRefreshedAt = ref("");
+const remoteTaskCounts = ref<Record<FilterKey, number>>({
+  today: 0,
+  week: 0,
+  overdue: 0,
+  all: 0,
+  done: 0,
+});
 
 const taskForm = reactive({
   customerId: "",
   title: "",
-  type: "回访跟进",
+  type: "客户跟进",
   dueDate: today(),
   priority: "medium" as Task["priority"],
   assignedRole: "operations" as Role,
@@ -47,7 +73,7 @@ const taskForm = reactive({
 });
 
 onMounted(() => {
-  void loadRemoteTasks();
+  void refreshRemoteTasks();
   const f = route.query.focus;
   if (typeof f === "string") {
     focusId.value = f;
@@ -59,32 +85,69 @@ onMounted(() => {
   if (route.query.action === "new") openNewTask();
 });
 
+const filterKeys: FilterKey[] = ["today", "week", "overdue", "all", "done"];
+
+function taskQueryFor(nextFilter: FilterKey, countOnly = false): workspaceApi.TaskListParams {
+  return {
+    page: countOnly ? 1 : page.value,
+    pageSize: countOnly ? 1 : pageSize,
+    filter: nextFilter === "all" ? "open" : nextFilter,
+    search: search.value.trim(),
+    customerId: customerFilter.value,
+    type: typeFilter.value,
+    assignedUserId: assignedUserFilter.value,
+  };
+}
+
 async function loadRemoteTasks() {
   if (!workspace.sync.backendConnected) return;
+  await workspace.loadTasksFromBackend(taskQueryFor(filter.value));
+}
+
+async function fetchRemoteTaskCounts() {
+  const entries = await Promise.all(
+    filterKeys.map(async (key) => {
+      const result = await workspaceApi.listTasks(taskQueryFor(key, true));
+      return [key, result.total] as const;
+    })
+  );
+  return Object.fromEntries(entries) as Record<FilterKey, number>;
+}
+
+async function refreshRemoteTasks() {
+  if (!workspace.sync.backendConnected) return;
+  const seq = ++refreshSeq.value;
+  remoteRefreshing.value = true;
   try {
-    await workspace.loadTasksFromBackend({
-      page: page.value,
-      pageSize,
-      filter: filter.value === "all" ? "open" : filter.value,
+    const [, counts] = await Promise.all([loadRemoteTasks(), fetchRemoteTaskCounts()]);
+    if (seq !== refreshSeq.value) return;
+    remoteTaskCounts.value = counts;
+    lastRefreshedAt.value = new Date().toLocaleTimeString("zh-CN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
     });
   } catch {
-    ui.flash("任务列表加载失败", "danger");
+    if (seq === refreshSeq.value) ui.flash("任务列表刷新失败", "danger");
+  } finally {
+    if (seq === refreshSeq.value) remoteRefreshing.value = false;
   }
 }
 
 const filters: { key: FilterKey; label: string; getCount: () => number }[] = [
-  { key: "today", label: "今日", getCount: () => workspace.todayTasks.length },
+  { key: "today", label: "今日待处理", getCount: () => workspace.todayTasks.length },
   {
     key: "week",
-    label: "本周",
+    label: "本周待处理",
     getCount: () =>
       workspace.openTasks.filter((t) => {
         const d = daysUntil(t.dueDate);
         return d >= 0 && d <= 7;
       }).length,
   },
-  { key: "overdue", label: "逾期", getCount: () => workspace.overdueTasks.length },
-  { key: "all", label: "全部待办", getCount: () => workspace.openTasks.length },
+  { key: "overdue", label: "已逾期", getCount: () => workspace.overdueTasks.length },
+  { key: "all", label: "全部待处理", getCount: () => workspace.openTasks.length },
   {
     key: "done",
     label: "已完成",
@@ -92,43 +155,72 @@ const filters: { key: FilterKey; label: string; getCount: () => number }[] = [
   },
 ];
 
-const localFilteredTasks = computed(() => {
+function tasksForActiveFilter(list: Task[]) {
   switch (filter.value) {
     case "today":
-      return workspace.todayTasks;
+      return list.filter((task) => task.status === "open" && task.dueDate === today());
     case "week":
-      return workspace.openTasks.filter((t) => {
-        const d = daysUntil(t.dueDate);
-        return d >= 0 && d <= 7;
+      return list.filter((task) => {
+        const d = daysUntil(task.dueDate);
+        return task.status === "open" && d >= 0 && d <= 7;
       });
     case "overdue":
-      return workspace.overdueTasks;
+      return list.filter((task) => task.status === "open" && daysUntil(task.dueDate) < 0);
     case "all":
-      return workspace.openTasks;
+      return list.filter((task) => task.status === "open");
     case "done":
-      return workspace.tasks.filter((t) => t.status === "done");
+      return list.filter((task) => task.status === "done");
     default:
-      return workspace.openTasks;
+      return list.filter((task) => task.status === "open");
   }
+}
+
+function taskMatchesSecondaryFilters(task: Task, keyword: string) {
+  if (customerFilter.value !== "all" && task.customerId !== customerFilter.value) return false;
+  if (typeFilter.value !== "all" && task.type !== typeFilter.value) return false;
+  if (assignedUserFilter.value !== "all" && task.assignedUserId !== assignedUserFilter.value) return false;
+  if (!keyword) return true;
+  return (
+    task.title.toLowerCase().includes(keyword) ||
+    task.type.toLowerCase().includes(keyword) ||
+    task.note.toLowerCase().includes(keyword) ||
+    (workspace.customerById(task.customerId)?.name || "").toLowerCase().includes(keyword)
+  );
+}
+
+const activeFilteredTasks = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  return tasksForActiveFilter(workspace.tasks).filter((task) => taskMatchesSecondaryFilters(task, q));
 });
 const totalTasks = computed(() =>
-  workspace.sync.backendConnected ? workspace.remoteLists.tasks.total : localFilteredTasks.value.length
+  workspace.sync.backendConnected ? workspace.remoteLists.tasks.total : activeFilteredTasks.value.length
 );
 const totalPages = computed(() => Math.max(1, Math.ceil(totalTasks.value / pageSize)));
 const visibleTasks = computed(() => {
-  if (workspace.sync.backendConnected) return workspace.tasks;
+  if (workspace.sync.backendConnected) return activeFilteredTasks.value;
   const start = (page.value - 1) * pageSize;
-  return localFilteredTasks.value.slice(start, start + pageSize);
+  return activeFilteredTasks.value.slice(start, start + pageSize);
+});
+const isTaskRefreshing = computed(() => workspace.sync.backendConnected && remoteRefreshing.value);
+const taskRefreshLabel = computed(() => {
+  if (!workspace.sync.backendConnected) return "";
+  if (isTaskRefreshing.value) return "正在更新...";
+  return lastRefreshedAt.value ? `已更新 ${lastRefreshedAt.value}` : "等待更新";
 });
 const customerOptions = computed(() => workspace.customers.map((c) => ({ value: c.id, label: c.name })));
+const customerFilterOptions = computed(() => [{ value: "all", label: "全部客户" }, ...customerOptions.value]);
 const userOptions = computed(() => [
-  { value: "", label: "暂不指定具体成员" },
+  { value: "", label: "不指定具体负责人" },
+  ...workspace.users.map((user) => ({ value: user.id, label: `${user.name}（${roleMeta[user.role].label}）` })),
+]);
+const assignedUserFilterOptions = computed(() => [
+  { value: "all", label: "全部负责人" },
   ...workspace.users.map((user) => ({ value: user.id, label: `${user.name}（${roleMeta[user.role].label}）` })),
 ]);
 const roleOptions = computed(() => [
-  { value: "operations", label: roleMeta.operations.label },
-  { value: "therapist", label: roleMeta.therapist.label },
-  { value: "owner", label: roleMeta.owner.label },
+  { value: "operations", label: "运营处理（客户联系/续费）" },
+  { value: "therapist", label: "治疗师处理（治疗记录/复诊）" },
+  { value: "owner", label: "管理员处理（特殊事项）" },
 ]);
 const priorityOptions = [
   { value: "critical", label: "紧急" },
@@ -136,8 +228,15 @@ const priorityOptions = [
   { value: "medium", label: "常规" },
   { value: "low", label: "低优先" },
 ];
+const typeOptions = computed(() => taskTypeOptions.map((type) => ({ value: type, label: type })));
+const typeFilterOptions = computed(() => [{ value: "all", label: "全部类型" }, ...typeOptions.value]);
 const pageStart = computed(() => (totalTasks.value === 0 ? 0 : (page.value - 1) * pageSize + 1));
 const pageEnd = computed(() => Math.min(page.value * pageSize, totalTasks.value));
+const isEditingTask = computed(() => Boolean(editingTaskId.value));
+const taskSheetTitle = computed(() => (isEditingTask.value ? "编辑任务" : "新建任务"));
+const taskSheetDescription = computed(() =>
+  isEditingTask.value ? "调整任务内容、截止日期或负责人" : "为客户安排具体动作，并指定由哪个岗位或成员处理"
+);
 
 // --- 多选 / 批量操作
 const selected = ref<string[]>([]);
@@ -146,14 +245,20 @@ const allSelected = computed(
   () => selectableIds.value.length > 0 && selected.value.length === selectableIds.value.length
 );
 
-watch(filter, () => {
-  page.value = 1;
+watch([filter, search, customerFilter, typeFilter, assignedUserFilter], () => {
   selected.value = [];
-  void loadRemoteTasks();
+  if (page.value !== 1) {
+    page.value = 1;
+    return;
+  }
+  void refreshRemoteTasks();
 });
 watch(page, () => {
   selected.value = [];
-  void loadRemoteTasks();
+  void refreshRemoteTasks();
+});
+watch(drawerOpen, (open) => {
+  if (!open) editingTaskId.value = "";
 });
 
 function isSelected(id: string) {
@@ -174,7 +279,7 @@ async function bulkComplete() {
   if (!ids.length) return;
   try {
     await workspace.completeTasks(ids, auth.user?.name || "未知");
-    await loadRemoteTasks();
+    await refreshRemoteTasks();
     ui.flash(`已完成 ${ids.length} 项任务`, "success");
     clearSelection();
   } catch (err) {
@@ -186,7 +291,7 @@ async function bulkSnooze(days: number) {
   if (!ids.length) return;
   try {
     await workspace.snoozeTasks(ids, days, auth.user?.name || "未知");
-    await loadRemoteTasks();
+    await refreshRemoteTasks();
     ui.flash(`已顺延 ${ids.length} 项任务 ${days} 天`, "success");
     clearSelection();
   } catch (err) {
@@ -202,30 +307,68 @@ function priorityLabel(p: string) {
   return { critical: "紧急", high: "高优先", medium: "常规", low: "低优先" }[p] || p;
 }
 
-function resetTaskForm() {
+function resetTaskForm(preset: Partial<typeof taskForm> = {}) {
   Object.assign(taskForm, {
     customerId: customerOptions.value[0]?.value || "",
     title: "",
-    type: "回访跟进",
+    type: "客户跟进",
     dueDate: today(),
     priority: "medium" as Task["priority"],
     assignedRole: "operations" as Role,
     assignedUserId: "",
     note: "",
+    ...preset,
   });
 }
 
-function openNewTask() {
+function openNewTask(preset: Partial<typeof taskForm> = {}) {
   if (customerOptions.value.length === 0) {
     ui.flash("请先创建真实客户，再安排任务", "danger");
     router.push({ name: "customers", query: { action: "new" } });
     return;
   }
-  resetTaskForm();
+  editingTaskId.value = "";
+  resetTaskForm(preset);
   drawerOpen.value = true;
 }
 
-async function submitNewTask() {
+function openEditTask(task: Task) {
+  editingTaskId.value = task.id;
+  resetTaskForm({
+    customerId: task.customerId,
+    title: task.title,
+    type: task.type || "客户跟进",
+    dueDate: task.dueDate,
+    priority: task.priority,
+    assignedRole: task.assignedRole,
+    assignedUserId: task.assignedUserId,
+    note: task.note,
+  });
+  drawerOpen.value = true;
+}
+
+function openNextTaskFrom(task: Task) {
+  const customer = workspace.customerById(task.customerId);
+  openNewTask({
+    customerId: task.customerId,
+    title: customer ? `安排 ${customer.name} 的下一步` : "安排下一步",
+    type: task.type === "续费沟通" ? "续费沟通" : "客户跟进",
+    dueDate: addFollowupDate(),
+    priority: task.priority === "critical" ? "high" : task.priority,
+    assignedRole: task.assignedRole,
+    assignedUserId: task.assignedUserId,
+    note: task.nextStep || "",
+  });
+}
+
+function addFollowupDate() {
+  const date = new Date(today() + "T00:00:00");
+  date.setDate(date.getDate() + 3);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+async function submitTaskForm() {
   if (!taskForm.customerId) {
     ui.flash("请选择客户", "danger");
     return;
@@ -236,29 +379,38 @@ async function submitNewTask() {
   }
   creating.value = true;
   try {
-    await workspace.addTask({
+    const payload = {
       customerId: taskForm.customerId,
       title: taskForm.title.trim(),
-      type: taskForm.type.trim() || "跟进",
+      type: taskForm.type.trim() || "客户跟进",
       dueDate: taskForm.dueDate,
       priority: taskForm.priority,
-      status: "open",
       assignedRole: taskForm.assignedRole,
-      assignedUserId: taskForm.assignedUserId,
+      assignedUserId: workspace.userById(taskForm.assignedUserId) ? taskForm.assignedUserId : "",
       note: taskForm.note.trim(),
-    });
-    await loadRemoteTasks();
+    };
+    const wasEditing = Boolean(editingTaskId.value);
+    if (wasEditing) {
+      await workspace.patchTask(editingTaskId.value, payload);
+    } else {
+      await workspace.addTask({ ...payload, status: "open" as const });
+    }
+    await refreshRemoteTasks();
     drawerOpen.value = false;
-    ui.flash("任务已创建", "success");
+    editingTaskId.value = "";
+    ui.flash(wasEditing ? "任务已保存" : "任务已创建", "success");
   } catch (err) {
-    ui.flash(err instanceof Error ? err.message : "任务创建失败，请重试", "danger");
+    ui.flash(
+      err instanceof Error ? err.message : isEditingTask.value ? "任务保存失败，请重试" : "任务创建失败，请重试",
+      "danger"
+    );
   } finally {
     creating.value = false;
   }
 }
 
 function filterCount(f: { key: FilterKey; getCount: () => number }) {
-  if (workspace.sync.backendConnected && f.key === filter.value) return workspace.remoteLists.tasks.total;
+  if (workspace.sync.backendConnected) return remoteTaskCounts.value[f.key] ?? 0;
   return f.getCount();
 }
 
@@ -270,11 +422,13 @@ function nextPage() {
   page.value = Math.min(totalPages.value, page.value + 1);
 }
 
-async function complete(taskId: string) {
+async function complete(taskId: string, createNext = false) {
+  const source = workspace.tasks.find((t) => t.id === taskId);
   try {
     await workspace.completeTask(taskId, auth.user?.name || "未知");
-    await loadRemoteTasks();
+    await refreshRemoteTasks();
     ui.flash("任务已完成", "success");
+    if (createNext && source) openNextTaskFrom(source);
   } catch (err) {
     ui.flash(err instanceof Error ? err.message : "任务完成失败，请重试", "danger");
   }
@@ -282,7 +436,7 @@ async function complete(taskId: string) {
 async function snooze(taskId: string, days: number) {
   try {
     await workspace.snoozeTask(taskId, days, auth.user?.name || "未知");
-    await loadRemoteTasks();
+    await refreshRemoteTasks();
     ui.flash(`任务已顺延 ${days} 天`, "success");
   } catch (err) {
     ui.flash(err instanceof Error ? err.message : "任务顺延失败，请重试", "danger");
@@ -326,14 +480,34 @@ function gotoCustomer(id: string) {
         <span class="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">{{ filterCount(f) }}</span>
       </button>
 
+      <div
+        v-if="workspace.sync.backendConnected"
+        class="ml-auto rounded-full bg-muted px-2.5 py-1 text-[11px] text-muted-foreground"
+        aria-live="polite"
+      >
+        {{ taskRefreshLabel }}
+      </div>
+
       <label
         v-if="filter !== 'done' && selectableIds.length > 0"
-        class="ml-auto flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"
+        class="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"
       >
         <Checkbox :model-value="allSelected" @update:model-value="toggleAll" />
         全选当前
       </label>
     </div>
+
+    <Card class="p-4">
+      <div class="grid gap-3 lg:grid-cols-[minmax(0,1.2fr)_170px_180px_190px]">
+        <div class="relative">
+          <Search class="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <Input v-model="search" placeholder="搜索任务、客户、备注..." class="pl-9" />
+        </div>
+        <Select v-model="customerFilter" :options="customerFilterOptions" />
+        <Select v-model="typeFilter" :options="typeFilterOptions" />
+        <Select v-model="assignedUserFilter" :options="assignedUserFilterOptions" />
+      </div>
+    </Card>
 
     <!-- 批量操作条 -->
     <Transition
@@ -361,7 +535,7 @@ function gotoCustomer(id: string) {
     </Transition>
 
     <EmptyState
-      v-if="visibleTasks.length === 0"
+      v-if="visibleTasks.length === 0 && !isTaskRefreshing"
       :title="filter === 'done' ? '还没有完成的任务' : '当前筛选下没有任务'"
       :description="
         customerOptions.length === 0
@@ -380,7 +554,18 @@ function gotoCustomer(id: string) {
       <Button v-else variant="brand" size="sm" @click="openNewTask">新建任务</Button>
     </EmptyState>
 
-    <TransitionGroup v-else name="task-list" tag="div" class="grid gap-4 md:grid-cols-2" appear>
+    <Card
+      v-else-if="visibleTasks.length === 0 && isTaskRefreshing"
+      class="p-8 text-center text-sm text-muted-foreground"
+    >
+      正在更新任务列表...
+    </Card>
+
+    <div
+      v-else
+      :class="cn('grid gap-4 transition-opacity duration-150 md:grid-cols-2', isTaskRefreshing && 'opacity-60')"
+      :aria-busy="isTaskRefreshing"
+    >
       <Card
         v-for="task in visibleTasks"
         :key="task.id"
@@ -435,19 +620,25 @@ function gotoCustomer(id: string) {
           {{ task.note }}
         </p>
 
-        <div v-if="task.status === 'open'" class="mt-4 flex items-center justify-end gap-2">
-          <Button size="sm" variant="ghost" @click="snooze(task.id, 1)">
-            <CalendarClock class="h-3.5 w-3.5" /> 顺延
-          </Button>
-          <Button size="sm" variant="brand" @click="complete(task.id)">
-            <CheckCircle2 class="h-3.5 w-3.5" /> 标记完成
-          </Button>
-        </div>
-        <div v-else class="mt-4 text-[11px] text-muted-foreground">
+        <div v-if="task.status === 'done'" class="mt-4 text-[11px] text-muted-foreground">
           完成于 {{ formatDate(task.completedAt.slice(0, 10)) }}
         </div>
+        <div class="mt-4 flex flex-wrap items-center justify-start gap-2 sm:justify-end">
+          <Button size="sm" variant="ghost" @click="openEditTask(task)"> <Pencil class="h-3.5 w-3.5" /> 编辑 </Button>
+          <template v-if="task.status === 'open'">
+            <Button size="sm" variant="ghost" @click="snooze(task.id, 1)">
+              <CalendarClock class="h-3.5 w-3.5" /> 顺延
+            </Button>
+            <Button size="sm" variant="brand" @click="complete(task.id)">
+              <CheckCircle2 class="h-3.5 w-3.5" /> 标记完成
+            </Button>
+            <Button size="sm" variant="outline" @click="complete(task.id, true)">
+              <Plus class="h-3.5 w-3.5" /> 完成并安排下一步
+            </Button>
+          </template>
+        </div>
       </Card>
-    </TransitionGroup>
+    </div>
 
     <Card
       v-if="totalTasks > 0"
@@ -465,7 +656,7 @@ function gotoCustomer(id: string) {
       </div>
     </Card>
 
-    <Sheet v-model:open="drawerOpen" title="新建任务" description="为真实客户安排下一步跟进或治疗动作">
+    <Sheet v-model:open="drawerOpen" :title="taskSheetTitle" :description="taskSheetDescription">
       <div class="space-y-4">
         <div class="space-y-1.5">
           <Label>客户</Label>
@@ -478,7 +669,7 @@ function gotoCustomer(id: string) {
         <div class="grid gap-3 sm:grid-cols-2">
           <div class="space-y-1.5">
             <Label>任务类型</Label>
-            <Input v-model="taskForm.type" placeholder="回访、评估、复盘" />
+            <Select v-model="taskForm.type" :options="typeOptions" />
           </div>
           <div class="space-y-1.5">
             <Label>截止日期</Label>
@@ -489,13 +680,17 @@ function gotoCustomer(id: string) {
             <Select v-model="taskForm.priority" :options="priorityOptions" />
           </div>
           <div class="space-y-1.5">
-            <Label>负责角色</Label>
+            <Label>责任岗位</Label>
             <Select v-model="taskForm.assignedRole" :options="roleOptions" />
+            <p class="text-xs leading-relaxed text-muted-foreground">用于说明这件事主要由哪个岗位负责。</p>
           </div>
         </div>
         <div class="space-y-1.5">
-          <Label>指定成员</Label>
+          <Label>具体负责人（可选）</Label>
           <Select v-model="taskForm.assignedUserId" :options="userOptions" />
+          <p class="text-xs leading-relaxed text-muted-foreground">
+            不指定时，任务会按责任岗位进入对应人员的待处理范围。
+          </p>
         </div>
         <div class="space-y-1.5">
           <Label>备注</Label>
@@ -505,33 +700,11 @@ function gotoCustomer(id: string) {
       <template #footer>
         <div class="flex justify-end gap-2">
           <Button variant="ghost" @click="drawerOpen = false">取消</Button>
-          <Button variant="brand" :loading="creating" @click="submitNewTask">
-            {{ creating ? "创建中..." : "创建任务" }}
+          <Button variant="brand" :loading="creating" @click="submitTaskForm">
+            {{ creating ? (isEditingTask ? "保存中..." : "创建中...") : isEditingTask ? "保存任务" : "创建任务" }}
           </Button>
         </div>
       </template>
     </Sheet>
   </div>
 </template>
-
-<style scoped>
-.task-list-move,
-.task-list-enter-active,
-.task-list-leave-active {
-  transition: all 0.3s ease;
-}
-
-.task-list-enter-from {
-  opacity: 0;
-  transform: translateY(10px);
-}
-
-.task-list-leave-to {
-  opacity: 0;
-  transform: translateY(-10px);
-}
-
-.task-list-leave-active {
-  position: absolute;
-}
-</style>

@@ -62,8 +62,8 @@ function printHelp() {
   INIT_ADMIN_NAME       管理员姓名，未填写时使用登录账号
 
 角色说明：
-  第一个账号固定为 owner，拥有系统设置、用户管理和权限配置能力。
-  后续创建用户请在系统“用户管理”页面选择角色：老板/管理员、运营、治疗师。`);
+  第一个账号固定为老板/管理员（owner），用于完成系统设置、用户管理和权限确认。
+  后续团队账号请登录系统后在“基础配置向导”里创建，角色会用中文选项展示。`);
 }
 
 if (process.argv.slice(2).some((arg) => HELP_FLAGS.has(arg))) {
@@ -293,6 +293,12 @@ function buildWorkspace(existing, input) {
       address: existing.meta?.address || "",
       lastSavedAt: existing.meta?.lastSavedAt || "",
     },
+    onboarding: existing.onboarding || {
+      permissionsReviewedAt: "",
+      permissionsChangedAt: "",
+      completedAt: "",
+      updatedAt: "",
+    },
     users: [
       {
         id: `user-${Date.now()}`,
@@ -316,8 +322,10 @@ function printSuccess(workspace, account) {
   console.log(`管理员账号：${account.trim()}`);
   console.log(`数据文件：${DATA_FILE}`);
   console.log("\n下一步：");
-  console.log("- Docker 部署：docker compose -f docker-compose.prod.yml up -d --build");
-  console.log("- 本地调试：在 backend 目录运行 npm.cmd run dev");
+  console.log("1. 启动服务：生产环境通常运行 docker compose -f docker-compose.prod.yml up -d --build");
+  console.log("2. 打开系统：访问你在部署时配置的域名；本地调试默认访问 http://127.0.0.1:5173");
+  console.log(`3. 使用管理员账号 ${account.trim()} 登录。密码不会再次显示，请妥善保管。`);
+  console.log("4. 登录后进入工作台，按“基础配置向导”完成机构信息、团队账号、角色权限、客户和任务配置。");
 }
 
 function nonInteractiveInput() {
@@ -342,7 +350,8 @@ function nonInteractiveInput() {
 function printIntro() {
   console.log("Rehab-SCRM 初始化向导\n");
   console.log("这个向导会创建系统里的第一个账号：老板/管理员（owner）。");
-  console.log("该账号拥有用户管理、权限配置、系统设置等最高权限。请由门店负责人或受托管理员保管。");
+  console.log("该账号拥有系统设置、用户管理、权限配置等最高权限。请由门店负责人或受托管理员保管。");
+  console.log("第一个账号不需要选择身份；后续运营和治疗师账号会在系统内用中文角色选项创建。");
   console.log("系统不会内置演示账号、演示客户或患者信息。\n");
 }
 
@@ -380,7 +389,8 @@ async function interactiveInput(existing) {
 
   console.log("\n现在创建第一个登录账号。");
   console.log("这个账号固定为老板/管理员（owner），后续用户和角色请登录系统后在“用户管理”里创建。");
-  console.log("角色说明：1. 老板/管理员：最高权限；2. 运营：客户跟进和任务执行；3. 治疗师：治疗计划、复诊和反馈。\n");
+  console.log("角色说明：老板/管理员负责系统设置；运营负责客户跟进；治疗师负责治疗记录和复诊反馈。");
+  console.log("登录后的“基础配置向导”会继续带你创建团队账号并确认角色权限。\n");
 
   const account = await askRequired("管理员登录账号", {
     validate: (value) => (value.trim().length >= 3 ? null : "账号至少 3 个字符"),

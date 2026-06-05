@@ -1,6 +1,14 @@
 import { defineStore } from "pinia";
 import { ref, computed, watch } from "vue";
-import { STORAGE_KEY, defaultRolePermissions, roleMeta, type Role, type Stage, type Status } from "@/lib/seeds";
+import {
+  STORAGE_KEY,
+  defaultRolePermissions,
+  roleMeta,
+  taskTypeOptions,
+  type Role,
+  type Stage,
+  type Status,
+} from "@/lib/seeds";
 import { addDays, today, now, daysUntil } from "@/composables/useDates";
 import { deepClone, makeId } from "@/lib/utils";
 import * as workspaceApi from "@/api/workspace";
@@ -28,12 +36,18 @@ export interface Customer {
   status: Status;
   riskLevel: number;
   issue: string;
+  assessment: string;
   goal: string;
+  contraindications: string;
+  nextFollowupDate: string;
+  nextTreatmentDate: string;
   tags: string[];
   operationsOwnerId: string;
   therapistId: string;
   packageValue: number;
   expectedRenewalValue: number;
+  renewalIntent: string;
+  riskReason: string;
   lastVisit: string;
   adherence: string;
   intentScore: number;
@@ -70,6 +84,13 @@ export interface Activity {
   content: string;
 }
 
+export interface CustomerReminder {
+  key: string;
+  tone: "ok" | "info" | "warn" | "danger";
+  label: string;
+  detail: string;
+}
+
 export interface WorkspaceUser {
   id: string;
   account: string;
@@ -77,6 +98,13 @@ export interface WorkspaceUser {
   name: string;
   title: string;
   role: Role;
+}
+
+export interface OnboardingState {
+  permissionsReviewedAt: string;
+  permissionsChangedAt: string;
+  completedAt: string;
+  updatedAt: string;
 }
 
 export interface WorkspaceData {
@@ -103,6 +131,7 @@ export interface WorkspaceData {
     lastCheckedAt: string;
   };
   permissions: Record<Role, string[]>;
+  onboarding: OnboardingState;
   users: WorkspaceUser[];
   customers: Customer[];
   tasks: Task[];
@@ -138,10 +167,114 @@ function buildDefault(): WorkspaceData {
       operations: [...defaultRolePermissions.operations],
       therapist: [...defaultRolePermissions.therapist],
     },
+    onboarding: {
+      permissionsReviewedAt: "",
+      permissionsChangedAt: "",
+      completedAt: "",
+      updatedAt: "",
+    },
     users: [],
     customers: [],
     tasks: [],
     activities: [],
+  };
+}
+
+function normalizeWorkspace(input?: Partial<WorkspaceData> | null): WorkspaceData {
+  const defaults = buildDefault();
+  const next = { ...defaults, ...(input || {}) } as WorkspaceData;
+  next.meta = { ...defaults.meta, ...(input?.meta || {}) };
+  next.sync = { ...defaults.sync, ...(input?.sync || {}) };
+  next.ai = { ...defaults.ai, ...(input?.ai || {}) };
+  next.permissions = { ...defaults.permissions, ...(input?.permissions || {}) };
+  next.onboarding = { ...defaults.onboarding, ...(input?.onboarding || {}) };
+  next.users = Array.isArray(input?.users) ? input.users : [];
+  next.customers = Array.isArray(input?.customers) ? input.customers.map(normalizeCustomer) : [];
+  next.tasks = Array.isArray(input?.tasks) ? input.tasks.map(normalizeTask) : [];
+  next.activities = Array.isArray(input?.activities) ? input.activities : [];
+  return next;
+}
+
+function normalizeFollowup(input: Partial<Followup> & { content?: string } = {}): Followup {
+  return {
+    id: input.id || makeId("followup"),
+    date: input.date || today(),
+    type: input.type || "跟进记录",
+    summary: input.summary || input.content || "",
+    progress: input.progress || "",
+    attention: input.attention || "",
+    feeling: input.feeling || "",
+    plan: input.plan || "",
+  };
+}
+
+function normalizeTaskType(type?: string) {
+  const value = (type || "").trim();
+  if ((taskTypeOptions as readonly string[]).includes(value)) return value;
+  const legacyMap: Record<string, string> = {
+    跟进: "客户跟进",
+    回访: "客户回访",
+    回访跟进: "客户回访",
+    回访排期: "客户回访",
+    复诊提醒: "复诊/治疗提醒",
+    治疗复盘: "治疗记录复盘",
+    训练复盘: "治疗记录复盘",
+    续费跟进: "续费沟通",
+  };
+  return legacyMap[value] || "客户跟进";
+}
+
+function normalizeCustomer(input: Partial<Customer> = {}): Customer {
+  return {
+    id: input.id || makeId("customer"),
+    name: input.name || "",
+    gender: input.gender || "",
+    age: Number(input.age) || 0,
+    phone: input.phone || "",
+    source: input.source || "",
+    stage: input.stage || "初诊建档",
+    status: input.status || "待跟进",
+    riskLevel: Number(input.riskLevel) || 1,
+    issue: input.issue || "",
+    assessment: input.assessment || "",
+    goal: input.goal || "",
+    contraindications: input.contraindications || "",
+    nextFollowupDate: input.nextFollowupDate || "",
+    nextTreatmentDate: input.nextTreatmentDate || "",
+    tags: Array.isArray(input.tags) ? input.tags : [],
+    operationsOwnerId: input.operationsOwnerId || "",
+    therapistId: input.therapistId || "",
+    packageValue: Number(input.packageValue) || 0,
+    expectedRenewalValue: Number(input.expectedRenewalValue) || 0,
+    renewalIntent: input.renewalIntent || "",
+    riskReason: input.riskReason || "",
+    lastVisit: input.lastVisit || "",
+    adherence: input.adherence || "",
+    intentScore: Number(input.intentScore) || 0,
+    summary: input.summary || "",
+    memberMessage: input.memberMessage || "",
+    teamPlan: input.teamPlan || "",
+    ai: input.ai || { insight: "", memberMessage: "", teamPlan: "", updatedAt: "" },
+    followups: Array.isArray(input.followups) ? input.followups.map(normalizeFollowup) : [],
+  };
+}
+
+function normalizeTask(input: Partial<Task> = {}): Task {
+  return {
+    id: input.id || makeId("task"),
+    customerId: input.customerId || "",
+    title: input.title || "",
+    type: normalizeTaskType(input.type),
+    dueDate: input.dueDate || today(),
+    priority: input.priority || "medium",
+    status: input.status || "open",
+    assignedRole: input.assignedRole || "operations",
+    assignedUserId: input.assignedUserId || "",
+    note: input.note || "",
+    createdAt: input.createdAt || now(),
+    completedAt: input.completedAt || "",
+    nextStep: input.nextStep || "",
+    reason: input.reason || "",
   };
 }
 
@@ -161,22 +294,22 @@ function compareTasks(left: Task, right: Task): number {
 
 function nextTaskSeed(task: Task, customer: Customer | undefined): Partial<Task> | null {
   if (!customer) return null;
-  if (task.type === "回访排期") {
+  if (task.type === "客户回访") {
     return {
       customerId: customer.id,
-      title: "完成回访复盘",
-      type: "训练复盘",
+      title: "整理本次回访后的治疗记录",
+      type: "治疗记录复盘",
       dueDate: addDays(today(), 3),
       priority: "medium",
       assignedRole: "therapist",
-      note: "回访后整理本周训练复盘。",
+      note: "回访后整理客户反馈、训练完成情况和下一次治疗重点。",
     };
   }
   if (task.type === "续费沟通") {
     return {
       customerId: customer.id,
       title: "确认续费方案",
-      type: "续费跟进",
+      type: "续费沟通",
       dueDate: addDays(today(), 2),
       priority: "high",
       assignedRole: "operations",
@@ -193,13 +326,16 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     tasks: { total: 0, page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE, loading: false },
     users: { total: 0, page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE, loading: false },
   });
+  let customerLoadSeq = 0;
+  let taskLoadSeq = 0;
+  let userLoadSeq = 0;
 
   function load() {
     try {
       const cached = localStorage.getItem(STORAGE_KEY);
       if (!cached) return;
       const parsed = JSON.parse(cached);
-      data.value = { ...buildDefault(), ...parsed };
+      data.value = normalizeWorkspace(parsed);
     } catch {
       /* ignore */
     }
@@ -235,6 +371,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const sync = computed(() => data.value.sync);
   const meta = computed(() => data.value.meta);
   const permissions = computed(() => data.value.permissions);
+  const onboarding = computed(() => data.value.onboarding);
 
   const customerById = (id: string) => data.value.customers.find((c) => c.id === id);
   const userById = (id: string) => data.value.users.find((u) => u.id === id);
@@ -252,7 +389,24 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   );
   const todayTasks = computed(() => openTasks.value.filter((t) => t.dueDate === today()));
   const highRiskCustomers = computed(() => data.value.customers.filter((c) => c.riskLevel >= 4));
-  const renewalCustomers = computed(() => data.value.customers.filter((c) => c.status === "待续费"));
+  const renewalCustomers = computed(() =>
+    data.value.customers.filter(
+      (c) => c.status === "待续费" || ["有意向", "高意向", "观望中"].includes(c.renewalIntent)
+    )
+  );
+  const followupDueCustomers = computed(() =>
+    data.value.customers.filter((c) => c.nextFollowupDate && daysUntil(c.nextFollowupDate) <= 1)
+  );
+  const treatmentDueCustomers = computed(() =>
+    data.value.customers.filter((c) => c.nextTreatmentDate && daysUntil(c.nextTreatmentDate) <= 1)
+  );
+  const staleFollowupCustomers = computed(() =>
+    data.value.customers.filter((c) => {
+      const lastTouch = c.followups[0]?.date || c.lastVisit;
+      if (!lastTouch) return false;
+      return Math.abs(Math.min(0, daysUntil(lastTouch))) >= 14;
+    })
+  );
 
   const stageDistribution = computed(() => {
     const map: Record<string, number> = {};
@@ -262,6 +416,63 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     return map;
   });
 
+  function customerReminders(customer: Customer): CustomerReminder[] {
+    const list: CustomerReminder[] = [];
+    if (customer.lastVisit) {
+      const daysFromVisit = Math.abs(Math.min(0, daysUntil(customer.lastVisit)));
+      if (daysFromVisit >= 14) {
+        list.push({
+          key: "long-no-followup",
+          tone: daysFromVisit >= 21 ? "danger" : "warn",
+          label: `${daysFromVisit} 天未跟进`,
+          detail: "建议确认客户训练反馈和到店意愿",
+        });
+      }
+    }
+    if (customer.nextFollowupDate) {
+      const diff = daysUntil(customer.nextFollowupDate);
+      if (diff < 0)
+        list.push({ key: "followup-overdue", tone: "danger", label: "跟进已逾期", detail: customer.nextFollowupDate });
+      else if (diff <= 1)
+        list.push({ key: "followup-due", tone: "warn", label: "跟进临近", detail: customer.nextFollowupDate });
+    }
+    if (customer.nextTreatmentDate) {
+      const diff = daysUntil(customer.nextTreatmentDate);
+      if (diff < 0)
+        list.push({
+          key: "treatment-overdue",
+          tone: "danger",
+          label: "复诊/治疗已逾期",
+          detail: customer.nextTreatmentDate,
+        });
+      else if (diff <= 1)
+        list.push({ key: "treatment-due", tone: "info", label: "复诊/治疗临近", detail: customer.nextTreatmentDate });
+    }
+    const overdueCount = data.value.tasks.filter(
+      (task) => task.customerId === customer.id && task.status === "open" && daysUntil(task.dueDate) < 0
+    ).length;
+    if (overdueCount > 0) {
+      list.push({
+        key: "task-overdue",
+        tone: "danger",
+        label: `${overdueCount} 个任务逾期`,
+        detail: "请优先处理客户相关待办",
+      });
+    }
+    if (customer.riskLevel >= 4 || customer.status === "高风险") {
+      list.push({
+        key: "high-risk",
+        tone: "danger",
+        label: "高风险客户",
+        detail: customer.riskReason || "需要明确风险原因和处理动作",
+      });
+    }
+    if (customer.status === "待续费" || ["有意向", "高意向"].includes(customer.renewalIntent)) {
+      list.push({ key: "renewal", tone: "warn", label: "续费窗口", detail: customer.renewalIntent || "待续费" });
+    }
+    return list;
+  }
+
   // --- actions
   function setSyncBase(apiBase: string, workspaceCode?: string) {
     data.value.sync.apiBase = apiBase;
@@ -269,7 +480,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   }
 
   function replaceAll(next: WorkspaceData) {
-    data.value = { ...buildDefault(), ...next, sync: { ...data.value.sync, ...next.sync } };
+    data.value = normalizeWorkspace({ ...next, sync: { ...data.value.sync, ...next.sync } });
   }
 
   function applyRemoteConfig(next: {
@@ -277,18 +488,20 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     workspaceCode?: string;
     ai?: WorkspaceData["ai"];
     permissions?: WorkspaceData["permissions"];
+    onboarding?: WorkspaceData["onboarding"];
   }) {
     if (next.meta) data.value.meta = { ...data.value.meta, ...next.meta };
     if (next.workspaceCode) data.value.sync.workspaceCode = next.workspaceCode;
     if (next.ai) data.value.ai = { ...data.value.ai, ...next.ai };
     if (next.permissions) data.value.permissions = next.permissions;
+    if (next.onboarding) data.value.onboarding = { ...data.value.onboarding, ...next.onboarding };
   }
 
   async function addCustomer(customer: Omit<Customer, "id" | "followups" | "ai">) {
     // 如果后端已连接，直接调用 API
     if (data.value.sync.backendConnected) {
       try {
-        const newCustomer = await workspaceApi.createCustomer(customer);
+        const newCustomer = normalizeCustomer(await workspaceApi.createCustomer(customer));
         // 后端返回完整对象，直接添加到本地
         data.value.customers.unshift(newCustomer);
         data.value.activities.unshift({
@@ -307,12 +520,12 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     }
 
     // 本地模式
-    const next: Customer = {
+    const next: Customer = normalizeCustomer({
       ...customer,
       id: makeId("customer"),
       followups: [],
       ai: { insight: "", memberMessage: "", teamPlan: "", updatedAt: "" },
-    };
+    });
     data.value.customers.unshift(next);
     data.value.activities.unshift({
       id: makeId("activity"),
@@ -327,10 +540,12 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   async function loadCustomersFromBackend(params: workspaceApi.CustomerListParams = {}) {
     if (!data.value.sync.backendConnected) return false;
+    const seq = ++customerLoadSeq;
     remoteLists.value.customers.loading = true;
     try {
       const result = await workspaceApi.listCustomers({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE, ...params });
-      data.value.customers = result.items;
+      if (seq !== customerLoadSeq) return false;
+      data.value.customers = result.items.map(normalizeCustomer);
       remoteLists.value.customers = {
         total: result.total,
         page: result.page,
@@ -339,16 +554,18 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       };
       return true;
     } finally {
-      remoteLists.value.customers.loading = false;
+      if (seq === customerLoadSeq) remoteLists.value.customers.loading = false;
     }
   }
 
   async function loadTasksFromBackend(params: workspaceApi.TaskListParams = {}) {
     if (!data.value.sync.backendConnected) return false;
+    const seq = ++taskLoadSeq;
     remoteLists.value.tasks.loading = true;
     try {
       const result = await workspaceApi.listTasks({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE, ...params });
-      data.value.tasks = result.items;
+      if (seq !== taskLoadSeq) return false;
+      data.value.tasks = result.items.map(normalizeTask);
       remoteLists.value.tasks = {
         total: result.total,
         page: result.page,
@@ -357,13 +574,13 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       };
       return true;
     } finally {
-      remoteLists.value.tasks.loading = false;
+      if (seq === taskLoadSeq) remoteLists.value.tasks.loading = false;
     }
   }
 
   async function addTask(task: Omit<Task, "id" | "createdAt" | "completedAt">) {
     if (data.value.sync.backendConnected) {
-      const newTask = await workspaceApi.createTask(task);
+      const newTask = normalizeTask(await workspaceApi.createTask(task));
       data.value.tasks.unshift(newTask);
       data.value.activities.unshift({
         id: makeId("activity"),
@@ -394,14 +611,32 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     return next;
   }
 
+  async function patchTask(taskId: string, patch: Partial<Task>) {
+    if (data.value.sync.backendConnected) {
+      const updatedTask = normalizeTask(await workspaceApi.patchTask(taskId, patch));
+      const index = data.value.tasks.findIndex((task) => task.id === taskId);
+      if (index !== -1) data.value.tasks[index] = updatedTask;
+      else data.value.tasks.unshift(updatedTask);
+      return updatedTask;
+    }
+
+    const index = data.value.tasks.findIndex((task) => task.id === taskId);
+    if (index < 0) throw new Error("任务不存在");
+    const updatedTask = normalizeTask({ ...data.value.tasks[index], ...patch, id: taskId });
+    data.value.tasks[index] = updatedTask;
+    return updatedTask;
+  }
+
   async function loadUsersFromBackend(
     params: { page?: number; pageSize?: number; search?: string; role?: string } = {}
   ) {
     if (!data.value.sync.backendConnected) return false;
     const usersApi = await import("@/api/users");
+    const seq = ++userLoadSeq;
     remoteLists.value.users.loading = true;
     try {
       const result = await usersApi.listUsers({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE, ...params });
+      if (seq !== userLoadSeq) return false;
       data.value.users = result.items;
       remoteLists.value.users = {
         total: result.total,
@@ -411,7 +646,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       };
       return true;
     } finally {
-      remoteLists.value.users.loading = false;
+      if (seq === userLoadSeq) remoteLists.value.users.loading = false;
     }
   }
 
@@ -422,14 +657,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     // 如果后端已连接，调用 API
     if (data.value.sync.backendConnected) {
       try {
-        const result = await workspaceApi.addFollowup(customerId, {
-          date: followup.date,
-          content: followup.summary || "新增跟进记录",
-        });
+        const result = await workspaceApi.addFollowup(customerId, followup);
         // 后端返回更新后的 customer，替换本地
         const index = data.value.customers.findIndex((c) => c.id === customerId);
         if (index !== -1) {
-          data.value.customers[index] = result.customer;
+          data.value.customers[index] = normalizeCustomer(result.customer);
         }
         data.value.activities.unshift({
           id: makeId("activity"),
@@ -460,14 +692,35 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     });
   }
 
-  async function completeTask(taskId: string, actorName: string) {
+  async function patchCustomer(customerId: string, patch: Partial<Customer>, actorName = "系统") {
+    const customer = customerById(customerId);
+    if (!customer) return undefined;
+    if (data.value.sync.backendConnected) {
+      const updated = normalizeCustomer(await workspaceApi.patchCustomer(customerId, patch));
+      const index = data.value.customers.findIndex((c) => c.id === customerId);
+      if (index !== -1) data.value.customers[index] = updated;
+      return updated;
+    }
+    Object.assign(customer, patch);
+    data.value.activities.unshift({
+      id: makeId("activity"),
+      date: today(),
+      type: "客户资料更新",
+      customerId,
+      actor: actorName,
+      content: "更新了客户资料",
+    });
+    return customer;
+  }
+
+  async function completeTask(taskId: string, actorName: string, opts: { createNext?: boolean } = {}) {
     const task = data.value.tasks.find((t) => t.id === taskId);
     if (!task) return;
 
     // 如果后端已连接，调用 API
     if (data.value.sync.backendConnected) {
       try {
-        const updatedTask = await workspaceApi.completeTask(taskId, task.note);
+        const updatedTask = normalizeTask(await workspaceApi.completeTask(taskId, task.note));
         // 用后端返回的任务替换本地任务
         const index = data.value.tasks.findIndex((t) => t.id === taskId);
         if (index !== -1) {
@@ -482,19 +735,21 @@ export const useWorkspaceStore = defineStore("workspace", () => {
           actor: actorName,
           content: `完成任务：${task.title}`,
         });
-        const seed = nextTaskSeed(updatedTask, customer);
+        const seed = opts.createNext ? nextTaskSeed(updatedTask, customer) : null;
         if (seed) {
-          const newTask = await workspaceApi.createTask({
-            customerId: seed.customerId ?? task.customerId,
-            title: seed.title ?? "后续跟进",
-            type: seed.type ?? "跟进",
-            dueDate: seed.dueDate ?? addDays(today(), 1),
-            priority: (seed.priority as Task["priority"]) ?? "medium",
-            status: "open",
-            assignedRole: seed.assignedRole ?? task.assignedRole,
-            assignedUserId: seed.assignedUserId ?? task.assignedUserId,
-            note: seed.note ?? "",
-          });
+          const newTask = normalizeTask(
+            await workspaceApi.createTask({
+              customerId: seed.customerId ?? task.customerId,
+              title: seed.title ?? "后续跟进",
+              type: seed.type ?? "客户跟进",
+              dueDate: seed.dueDate ?? addDays(today(), 1),
+              priority: (seed.priority as Task["priority"]) ?? "medium",
+              status: "open",
+              assignedRole: seed.assignedRole ?? task.assignedRole,
+              assignedUserId: seed.assignedUserId ?? task.assignedUserId,
+              note: seed.note ?? "",
+            })
+          );
           data.value.tasks.unshift(newTask);
         }
         return;
@@ -516,13 +771,13 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       actor: actorName,
       content: `完成任务：${task.title}`,
     });
-    const seed = nextTaskSeed(task, customer);
+    const seed = opts.createNext ? nextTaskSeed(task, customer) : null;
     if (seed) {
       data.value.tasks.unshift({
         id: makeId("task"),
         customerId: seed.customerId ?? task.customerId,
         title: seed.title ?? "后续跟进",
-        type: seed.type ?? "跟进",
+        type: seed.type ?? "客户跟进",
         dueDate: seed.dueDate ?? addDays(today(), 1),
         priority: (seed.priority as Task["priority"]) ?? "medium",
         status: "open",
@@ -541,7 +796,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     const base = daysUntil(task.dueDate) < 0 ? today() : task.dueDate;
     const nextDueDate = addDays(base, amount || 1);
     if (data.value.sync.backendConnected) {
-      const updatedTask = await workspaceApi.patchTask(taskId, { dueDate: nextDueDate });
+      const updatedTask = normalizeTask(await workspaceApi.patchTask(taskId, { dueDate: nextDueDate }));
       const index = data.value.tasks.findIndex((t) => t.id === taskId);
       if (index !== -1) data.value.tasks[index] = updatedTask;
     } else {
@@ -566,7 +821,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   }
 
   // --- 用户管理
-  function addUser(input: { name: string; account: string; password: string; role: Role }): {
+  function addUser(input: { name: string; account: string; password: string; role: Role; title?: string }): {
     ok: boolean;
     error?: string;
     user?: WorkspaceUser;
@@ -585,7 +840,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       account,
       password,
       name,
-      title: roleMeta[role].label,
+      title: input.title?.trim() || "",
       role,
     };
     data.value.users.unshift(user);
@@ -621,17 +876,27 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   }
 
   // --- 权限编辑
+  function clearPermissionReview() {
+    const timestamp = now();
+    data.value.onboarding.permissionsReviewedAt = "";
+    data.value.onboarding.completedAt = "";
+    data.value.onboarding.permissionsChangedAt = timestamp;
+    data.value.onboarding.updatedAt = timestamp;
+  }
+
   function toggleRolePermission(role: Role, permissionId: string) {
     const list = data.value.permissions[role] || [];
     const index = list.indexOf(permissionId);
     if (index >= 0) list.splice(index, 1);
     else list.push(permissionId);
     data.value.permissions[role] = [...list];
+    clearPermissionReview();
     void savePermissionsToBackend();
   }
 
   function resetRolePermissions(role: Role) {
     data.value.permissions[role] = [...defaultRolePermissions[role]];
+    clearPermissionReview();
     void savePermissionsToBackend();
   }
 
@@ -669,7 +934,31 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   async function savePermissionsToBackend() {
     if (!data.value.sync.backendConnected) return false;
-    await workspaceApi.patchPermissions(data.value.permissions);
+    const result = await workspaceApi.patchPermissions(data.value.permissions);
+    if (result.onboarding) data.value.onboarding = { ...data.value.onboarding, ...result.onboarding };
+    data.value.sync.lastSyncedAt = now();
+    return true;
+  }
+
+  async function confirmPermissionsReviewed() {
+    const timestamp = now();
+    data.value.onboarding.permissionsReviewedAt = timestamp;
+    data.value.onboarding.updatedAt = timestamp;
+    data.value.onboarding.completedAt = "";
+    if (!data.value.sync.backendConnected) return false;
+    const result = await workspaceApi.patchOnboarding({ permissionsReviewedAt: timestamp, completedAt: "" });
+    data.value.onboarding = { ...data.value.onboarding, ...result.onboarding };
+    data.value.sync.lastSyncedAt = now();
+    return true;
+  }
+
+  async function markOnboardingCompleted() {
+    const timestamp = now();
+    data.value.onboarding.completedAt = timestamp;
+    data.value.onboarding.updatedAt = timestamp;
+    if (!data.value.sync.backendConnected) return false;
+    const result = await workspaceApi.patchOnboarding({ completedAt: timestamp });
+    data.value.onboarding = { ...data.value.onboarding, ...result.onboarding };
     data.value.sync.lastSyncedAt = now();
     return true;
   }
@@ -696,7 +985,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       if (!parsed || typeof parsed !== "object") return { ok: false, error: "文件内容不是有效的 JSON 对象" };
       // 保留当前 sync 连接配置，避免导入后断连
       const keepSync = { ...data.value.sync };
-      data.value = { ...buildDefault(), ...parsed, sync: { ...keepSync, ...(parsed.sync || {}) } };
+      data.value = normalizeWorkspace({ ...parsed, sync: { ...keepSync, ...(parsed.sync || {}) } });
       return { ok: true };
     } catch {
       return { ok: false, error: "解析失败，请确认文件格式正确" };
@@ -705,7 +994,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   function resetToSeed() {
     const keepSync = { ...data.value.sync };
-    data.value = { ...buildDefault(), sync: keepSync };
+    data.value = normalizeWorkspace({ sync: keepSync });
   }
 
   function clearLocal() {
@@ -715,7 +1004,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       /* ignore */
     }
     const keepSync = { ...data.value.sync, backendConnected: false, lastSyncedAt: "" };
-    data.value = { ...buildDefault(), sync: keepSync };
+    data.value = normalizeWorkspace({ sync: keepSync });
   }
 
   // --- 同步辅助：仅在已连后端时静默推送
@@ -730,17 +1019,18 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   async function pullFromBackend() {
     try {
-      const [metaResult, ai, permissions, customerResult, taskResult, activityResult] = await Promise.all([
+      const [metaResult, ai, permissions, onboarding, customerResult, taskResult, activityResult] = await Promise.all([
         workspaceApi.getMeta(),
         workspaceApi.getAi(),
         workspaceApi.getPermissions(),
+        workspaceApi.getOnboarding(),
         workspaceApi.listCustomers({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE }),
         workspaceApi.listTasks({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE }),
         workspaceApi.listActivities({ page: 1, pageSize: DEFAULT_REMOTE_PAGE_SIZE }),
       ]);
-      applyRemoteConfig({ ...metaResult, ai, permissions });
-      data.value.customers = customerResult.items;
-      data.value.tasks = taskResult.items;
+      applyRemoteConfig({ ...metaResult, ai, permissions, onboarding });
+      data.value.customers = customerResult.items.map(normalizeCustomer);
+      data.value.tasks = taskResult.items.map(normalizeTask);
       data.value.activities = activityResult.items;
       remoteLists.value.customers = {
         total: customerResult.total,
@@ -788,6 +1078,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     sync,
     meta,
     permissions,
+    onboarding,
     customerById,
     userById,
     openTasks,
@@ -795,7 +1086,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     todayTasks,
     highRiskCustomers,
     renewalCustomers,
+    followupDueCustomers,
+    treatmentDueCustomers,
+    staleFollowupCustomers,
     stageDistribution,
+    customerReminders,
     load,
     setSyncBase,
     replaceAll,
@@ -803,7 +1098,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     loadTasksFromBackend,
     loadUsersFromBackend,
     addCustomer,
+    patchCustomer,
     addTask,
+    patchTask,
     addFollowup,
     completeTask,
     snoozeTask,
@@ -819,6 +1116,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     saveMetaToBackend,
     saveAiToBackend,
     savePermissionsToBackend,
+    confirmPermissionsReviewed,
+    markOnboardingCompleted,
     exportSnapshot,
     importSnapshot,
     resetToSeed,

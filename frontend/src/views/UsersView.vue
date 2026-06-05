@@ -1,17 +1,28 @@
 ﻿<script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
 import { useRoute } from "vue-router";
-import { ChevronLeft, ChevronRight, Key, Search, Trash2, UserPlus } from "lucide-vue-next";
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Key,
+  RefreshCw,
+  Search,
+  Trash2,
+  UserPlus,
+} from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
 import { useUIStore } from "@/stores/ui";
 import { createUser, deleteUser, changePassword, type User, type CreateUserRequest } from "@/api/users";
-import { roleMeta } from "@/lib/seeds";
+import { roleDescriptions, roleMeta, type Role } from "@/lib/seeds";
 import Card from "@/components/ui/Card.vue";
 import Button from "@/components/ui/Button.vue";
 import Input from "@/components/ui/Input.vue";
 import Label from "@/components/ui/Label.vue";
 import Dialog from "@/components/ui/Dialog.vue";
+import Sheet from "@/components/ui/Sheet.vue";
 import Pill from "@/components/common/Pill.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 
@@ -27,13 +38,15 @@ const pageSize = ref(20);
 const searchKeyword = ref("");
 const roleFilter = ref("all");
 const loading = ref(false);
+const passwordMinLength = 8;
+const roleKeys: Role[] = ["operations", "therapist", "owner"];
 
 const totalPages = computed(() => Math.max(1, Math.ceil(totalUsers.value / pageSize.value)));
 const pageStart = computed(() => (totalUsers.value === 0 ? 0 : (currentPage.value - 1) * pageSize.value + 1));
 const pageEnd = computed(() => Math.min(totalUsers.value, currentPage.value * pageSize.value));
 
 // 创建用户
-const showCreateDialog = ref(false);
+const createSheetOpen = ref(false);
 const createForm = ref<CreateUserRequest>({
   account: "",
   password: "",
@@ -42,6 +55,16 @@ const createForm = ref<CreateUserRequest>({
   role: "therapist",
 });
 const creating = ref(false);
+const generatedPassword = ref("");
+
+function resetCreateForm() {
+  createForm.value = { account: "", password: "", name: "", title: "", role: "therapist" };
+  generatedPassword.value = "";
+}
+
+function openCreateSheet() {
+  createSheetOpen.value = true;
+}
 
 // 删除用户
 const showDeleteDialog = ref(false);
@@ -107,22 +130,74 @@ async function changePageSize(event: Event) {
   await loadUsers();
 }
 
+function randomIndex(max: number) {
+  const cryptoApi = window.crypto;
+  if (cryptoApi?.getRandomValues) {
+    const buffer = new Uint32Array(1);
+    cryptoApi.getRandomValues(buffer);
+    return buffer[0] % max;
+  }
+  return Math.floor(Math.random() * max);
+}
+
+function generateTemporaryPassword() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  let password = "";
+  for (let index = 0; index < 12; index += 1) {
+    password += chars[randomIndex(chars.length)];
+  }
+  createForm.value.password = password;
+  generatedPassword.value = password;
+  ui.flash("已生成 12 位临时密码，请创建后安全告知员工", "success");
+}
+
+async function copyCurrentPassword() {
+  const password = createForm.value.password;
+  if (!password) {
+    ui.flash("请先生成或填写临时密码", "danger");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(password);
+    ui.flash("临时密码已复制", "success");
+  } catch {
+    ui.flash("复制失败，请手动选中密码复制", "danger");
+  }
+}
+
 // 创建用户
 async function handleCreate() {
   if (!createForm.value.account || !createForm.value.password || !createForm.value.name) {
     ui.flash("请填写必填字段", "danger");
     return;
   }
-  if (createForm.value.password.length < 8) {
-    ui.flash("密码至少 8 位", "danger");
+  if (createForm.value.password.length < passwordMinLength) {
+    ui.flash(`密码至少 ${passwordMinLength} 位`, "danger");
     return;
   }
   creating.value = true;
   try {
-    await createUser(createForm.value);
-    ui.flash("用户创建成功", "success");
-    showCreateDialog.value = false;
-    createForm.value = { account: "", password: "", name: "", title: "", role: "therapist" };
+    const usedGeneratedPassword = generatedPassword.value && generatedPassword.value === createForm.value.password;
+    if (workspace.sync.backendConnected) {
+      await createUser({ ...createForm.value, title: createForm.value.title?.trim() || "" });
+    } else {
+      const result = workspace.addUser({
+        account: createForm.value.account,
+        password: createForm.value.password,
+        name: createForm.value.name,
+        title: createForm.value.title,
+        role: createForm.value.role,
+      });
+      if (!result.ok) throw new Error(result.error || "创建失败");
+    }
+    ui.flash(
+      usedGeneratedPassword
+        ? "用户创建成功，请将临时密码安全告知员工，并提醒对方首次登录后修改。"
+        : "用户创建成功，请安全告知员工登录密码，并提醒对方首次登录后修改。",
+      "success"
+    );
+    createSheetOpen.value = false;
+    resetCreateForm();
     await reloadFirstPage();
   } catch (err) {
     ui.flash(err instanceof Error ? err.message : "创建失败", "danger");
@@ -180,8 +255,8 @@ function openPasswordDialog(user: User) {
 
 async function handleChangePassword() {
   if (!changingPasswordUser.value) return;
-  if (!newPassword.value || newPassword.value.length < 8) {
-    ui.flash("密码至少 8 位", "danger");
+  if (!newPassword.value || newPassword.value.length < passwordMinLength) {
+    ui.flash(`密码至少 ${passwordMinLength} 位`, "danger");
     return;
   }
   if (newPassword.value !== confirmPassword.value) {
@@ -204,7 +279,7 @@ async function handleChangePassword() {
 }
 
 onMounted(() => {
-  if (route.query.action === "new") showCreateDialog.value = true;
+  if (route.query.action === "new") openCreateSheet();
   void loadUsers();
 });
 </script>
@@ -216,7 +291,7 @@ onMounted(() => {
         <h1 class="text-2xl font-light tracking-tight">用户管理</h1>
         <p class="mt-1 text-sm text-muted-foreground">管理系统用户账号、角色和权限</p>
       </div>
-      <Button @click="showCreateDialog = true">
+      <Button @click="openCreateSheet">
         <UserPlus class="h-4 w-4" />
         创建用户
       </Button>
@@ -225,7 +300,7 @@ onMounted(() => {
     <!-- 用户列表 -->
     <Card class="p-6">
       <form class="mb-4 grid gap-3 md:grid-cols-[1fr_180px_auto]" @submit.prevent="reloadFirstPage">
-        <Input v-model="searchKeyword" placeholder="搜索账号、姓名或职位" />
+        <Input v-model="searchKeyword" placeholder="搜索账号、姓名或岗位称呼" />
         <select
           v-model="roleFilter"
           class="h-10 rounded-lg border border-border bg-card px-3 text-sm text-foreground transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
@@ -245,7 +320,7 @@ onMounted(() => {
       <div v-if="loading" class="py-12 text-center text-sm text-muted-foreground">加载中...</div>
       <div v-else-if="users.length === 0" class="py-12">
         <EmptyState title="还没有符合条件的用户" description="创建运营或治疗师账号后，团队可以分工处理客户和任务。">
-          <Button variant="brand" size="sm" @click="showCreateDialog = true">创建用户</Button>
+          <Button variant="brand" size="sm" @click="openCreateSheet">创建用户</Button>
         </EmptyState>
       </div>
       <div v-else class="overflow-x-auto">
@@ -254,7 +329,7 @@ onMounted(() => {
             <tr class="border-b border-border text-left text-sm font-medium text-muted-foreground">
               <th class="pb-3">账号</th>
               <th class="pb-3">姓名</th>
-              <th class="pb-3">职位</th>
+              <th class="pb-3">岗位/称呼</th>
               <th class="pb-3">角色</th>
               <th class="pb-3 text-right">操作</th>
             </tr>
@@ -325,42 +400,88 @@ onMounted(() => {
       </div>
     </Card>
 
-    <!-- 创建用户对话框 -->
-    <Dialog v-model:open="showCreateDialog" title="创建用户">
-      <form @submit.prevent="handleCreate" class="space-y-4">
-        <div>
+    <!-- 创建用户抽屉 -->
+    <Sheet
+      v-model:open="createSheetOpen"
+      title="创建用户"
+      description="为员工创建独立登录账号，并按实际分工选择角色"
+      :close-on-escape="!creating"
+    >
+      <form id="create-user-form" class="space-y-4" @submit.prevent="handleCreate">
+        <div class="space-y-1.5">
           <Label required>账号</Label>
           <Input v-model="createForm.account" placeholder="用户登录账号" required />
+          <p class="text-xs text-muted-foreground">用于登录系统，建议使用姓名拼音或机构内部工号。</p>
         </div>
-        <div>
+        <div class="space-y-1.5">
           <Label required>密码</Label>
-          <Input v-model="createForm.password" type="password" placeholder="至少 8 位" required />
+          <div class="flex gap-2">
+            <Input
+              v-model="createForm.password"
+              class="flex-1"
+              type="text"
+              :placeholder="`至少 ${passwordMinLength} 位`"
+              required
+            />
+            <Button type="button" variant="outline" size="sm" @click="generateTemporaryPassword">
+              <RefreshCw class="h-3.5 w-3.5" />
+              生成
+            </Button>
+            <Button type="button" variant="ghost" size="icon" aria-label="复制临时密码" @click="copyCurrentPassword">
+              <Copy class="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </div>
+          <p class="text-xs leading-relaxed text-muted-foreground">
+            系统要求至少
+            {{ passwordMinLength }} 位，避免使用手机号、生日等容易猜到的密码。建议生成临时密码，创建后再安全告知员工。
+          </p>
         </div>
-        <div>
+        <div class="space-y-1.5">
           <Label required>姓名</Label>
           <Input v-model="createForm.name" placeholder="真实姓名" required />
         </div>
-        <div>
-          <Label>职位</Label>
-          <Input v-model="createForm.title" placeholder="职位名称（选填）" />
+        <div class="space-y-1.5">
+          <Label>岗位备注</Label>
+          <Input v-model="createForm.title" placeholder="如：前台、治疗师、院长助理（选填）" />
+          <p class="text-xs text-muted-foreground">只用于团队识别，不决定系统权限；权限由下面的角色决定。</p>
         </div>
-        <div>
+        <div class="space-y-1.5">
           <Label required>角色</Label>
-          <select
-            v-model="createForm.role"
-            class="w-full rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
-          >
-            <option value="owner">{{ roleMeta.owner.label }}</option>
-            <option value="operations">{{ roleMeta.operations.label }}</option>
-            <option value="therapist">{{ roleMeta.therapist.label }}</option>
-          </select>
-        </div>
-        <div class="flex justify-end gap-2 pt-2">
-          <Button type="button" variant="ghost" @click="showCreateDialog = false">取消</Button>
-          <Button type="submit" :disabled="creating">{{ creating ? "创建中..." : "创建" }}</Button>
+          <p class="text-xs text-muted-foreground">角色决定这个账号在系统里能看什么、能改什么。</p>
+          <div class="grid gap-2">
+            <button
+              v-for="role in roleKeys"
+              :key="role"
+              type="button"
+              :class="
+                [
+                  'rounded-lg border p-3 text-left transition-colors',
+                  createForm.role === role
+                    ? 'border-brand bg-brand-soft text-foreground'
+                    : 'border-border bg-card hover:bg-muted/40',
+                ].join(' ')
+              "
+              @click="createForm.role = role"
+            >
+              <div class="flex items-center justify-between gap-3">
+                <span class="text-sm font-medium">{{ roleMeta[role].label }}</span>
+                <CheckCircle2 v-if="createForm.role === role" class="h-4 w-4 text-brand" aria-hidden="true" />
+              </div>
+              <p class="mt-1 text-xs leading-relaxed text-muted-foreground">{{ roleDescriptions[role].summary }}</p>
+              <p class="mt-1 text-[11px] leading-relaxed text-muted-foreground">{{ roleDescriptions[role].scope }}</p>
+            </button>
+          </div>
         </div>
       </form>
-    </Dialog>
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <Button type="button" variant="ghost" :disabled="creating" @click="createSheetOpen = false">取消</Button>
+          <Button type="submit" form="create-user-form" variant="brand" :loading="creating">
+            {{ creating ? "创建中..." : "创建用户" }}
+          </Button>
+        </div>
+      </template>
+    </Sheet>
 
     <!-- 删除确认对话框 -->
     <Dialog v-model:open="showDeleteDialog" title="删除用户">

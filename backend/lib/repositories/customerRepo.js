@@ -10,10 +10,11 @@ function create(data) {
   const stmt = db.prepare(`
     INSERT INTO customers (
       id, name, gender, age, phone, source, stage, status, risk_level,
-      issue, goal, package_value, expected_renewal_value, last_visit,
+      issue, assessment, goal, contraindications, next_followup_date, next_treatment_date,
+      package_value, expected_renewal_value, renewal_intent, risk_reason, last_visit,
       adherence, intent_score, operations_owner_id, therapist_id,
       tags, summary, member_message, team_plan, ai, followups
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   stmt.run(
@@ -27,14 +28,20 @@ function create(data) {
     data.status,
     data.riskLevel || null,
     data.issue || "",
+    data.assessment || "",
     data.goal || "",
+    data.contraindications || "",
+    data.nextFollowupDate || "",
+    data.nextTreatmentDate || "",
     data.packageValue || null,
     data.expectedRenewalValue || null,
+    data.renewalIntent || "",
+    data.riskReason || "",
     data.lastVisit || "",
     data.adherence || "",
     data.intentScore || null,
-    data.operationsOwnerId || "",
-    data.therapistId || "",
+    data.operationsOwnerId || null,
+    data.therapistId || null,
     JSON.stringify(data.tags || []),
     data.summary || "",
     data.memberMessage || "",
@@ -73,14 +80,22 @@ function findAll(filters = {}) {
     conditions.push("therapist_id = ?");
     params.push(filters.therapistId);
   }
+  if (filters.operationsOwnerId) {
+    conditions.push("operations_owner_id = ?");
+    params.push(filters.operationsOwnerId);
+  }
+  if (filters.renewalIntent) {
+    conditions.push("renewal_intent = ?");
+    params.push(filters.renewalIntent);
+  }
   if (filters.riskLevel) {
     conditions.push("risk_level >= ?");
     params.push(filters.riskLevel);
   }
   if (filters.search) {
-    conditions.push("(name LIKE ? OR phone LIKE ?)");
+    conditions.push("(name LIKE ? OR phone LIKE ? OR issue LIKE ? OR goal LIKE ? OR assessment LIKE ? OR tags LIKE ?)");
     const searchPattern = `%${filters.search}%`;
-    params.push(searchPattern, searchPattern);
+    params.push(searchPattern, searchPattern, searchPattern, searchPattern, searchPattern, searchPattern);
   }
 
   const sql = `SELECT * FROM customers WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC`;
@@ -103,9 +118,15 @@ function update(id, data) {
     "status",
     "riskLevel",
     "issue",
+    "assessment",
     "goal",
+    "contraindications",
+    "nextFollowupDate",
+    "nextTreatmentDate",
     "packageValue",
     "expectedRenewalValue",
+    "renewalIntent",
+    "riskReason",
     "lastVisit",
     "adherence",
     "intentScore",
@@ -121,8 +142,12 @@ function update(id, data) {
 
   const fieldMap = {
     riskLevel: "risk_level",
+    nextFollowupDate: "next_followup_date",
+    nextTreatmentDate: "next_treatment_date",
     packageValue: "package_value",
     expectedRenewalValue: "expected_renewal_value",
+    renewalIntent: "renewal_intent",
+    riskReason: "risk_reason",
     lastVisit: "last_visit",
     intentScore: "intent_score",
     operationsOwnerId: "operations_owner_id",
@@ -139,6 +164,8 @@ function update(id, data) {
     // Handle JSON fields
     if (["tags", "ai", "followups"].includes(key)) {
       params.push(JSON.stringify(data[key]));
+    } else if (["operationsOwnerId", "therapistId"].includes(key) && !data[key]) {
+      params.push(null);
     } else {
       params.push(data[key]);
     }
@@ -214,9 +241,15 @@ function mapRow(row) {
     status: row.status,
     riskLevel: row.risk_level || null,
     issue: row.issue || "",
+    assessment: row.assessment || "",
     goal: row.goal || "",
+    contraindications: row.contraindications || "",
+    nextFollowupDate: row.next_followup_date || "",
+    nextTreatmentDate: row.next_treatment_date || "",
     packageValue: row.package_value || null,
     expectedRenewalValue: row.expected_renewal_value || null,
+    renewalIntent: row.renewal_intent || "",
+    riskReason: row.risk_reason || "",
     lastVisit: row.last_visit || "",
     adherence: row.adherence || "",
     intentScore: row.intent_score || null,

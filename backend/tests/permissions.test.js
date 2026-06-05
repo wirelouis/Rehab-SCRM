@@ -225,11 +225,22 @@ test("login: bad payload returns 400", async () => {
 
 test("therapist cannot manage customer pool (403)", async () => {
   const token = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
-  const r = await request("PATCH", "/customers/test-customer", {
+  const r = await request("PATCH", "/customers/customer-owned", {
     token,
     body: { name: "试图越权" },
   });
   assert.equal(r.status, 403);
+});
+
+test("therapist can update own therapy schedule fields", async () => {
+  const token = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
+  const r = await request("PATCH", "/customers/customer-owned", {
+    token,
+    body: { nextTreatmentDate: "2026-06-10", assessment: "治疗师记录" },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.customer.nextTreatmentDate, "2026-06-10");
+  assert.equal(r.body.customer.assessment, "治疗师记录");
 });
 
 test("invalid customer patch returns 400", async () => {
@@ -330,6 +341,16 @@ test("therapist granular lists are scoped to assigned data", async () => {
     tasks.body.items.map((item) => item.id),
     ["task-owned"]
   );
+});
+
+test("therapist cannot access another customer's detail or task", async () => {
+  const token = await login(TEST_ACCOUNTS.therapist.account, TEST_ACCOUNTS.therapist.password);
+
+  const otherCustomer = await request("GET", "/customers/customer-other", { token });
+  assert.equal(otherCustomer.status, 403);
+
+  const otherTask = await request("POST", "/tasks/task-other/complete", { token, body: {} });
+  assert.equal(otherTask.status, 403);
 });
 
 test("ai.test requires ai.generate permission (therapist 403)", async () => {

@@ -36,6 +36,7 @@ function init() {
 
   // 执行 DDL
   executeDDL(db);
+  ensureSchemaCompatibility(db);
 
   return db;
 }
@@ -49,6 +50,31 @@ function executeDDL(database) {
   }
   const sql = fs.readFileSync(SCHEMA_FILE, "utf-8");
   database.exec(sql);
+}
+
+function ensureColumns(database, table, columns) {
+  const existing = new Set(
+    database
+      .prepare(`PRAGMA table_info(${table})`)
+      .all()
+      .map((column) => column.name)
+  );
+  for (const column of columns) {
+    if (existing.has(column.name)) continue;
+    database.prepare(`ALTER TABLE ${table} ADD COLUMN ${column.name} ${column.definition}`).run();
+    log("info", `Added missing column ${table}.${column.name}`);
+  }
+}
+
+function ensureSchemaCompatibility(database) {
+  ensureColumns(database, "customers", [
+    { name: "assessment", definition: "TEXT" },
+    { name: "contraindications", definition: "TEXT" },
+    { name: "next_followup_date", definition: "TEXT" },
+    { name: "next_treatment_date", definition: "TEXT" },
+    { name: "renewal_intent", definition: "TEXT" },
+    { name: "risk_reason", definition: "TEXT" },
+  ]);
 }
 
 /**

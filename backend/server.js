@@ -16,6 +16,7 @@ const {
   validateTaskCreate,
   validateMetaPatch,
   validateAiPatch,
+  validateOnboardingPatch,
   validateUserCreate,
   validatePasswordChange,
 } = require("./lib/validators");
@@ -125,6 +126,55 @@ function getWorkspaceMeta() {
   return meta;
 }
 
+const EMPTY_ONBOARDING = {
+  permissionsReviewedAt: "",
+  permissionsChangedAt: "",
+  completedAt: "",
+  updatedAt: "",
+};
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function getOnboarding() {
+  const { getDb } = require("./lib/db");
+  const db = getDb();
+  const row = db.prepare("SELECT value FROM workspace_meta WHERE key = 'onboarding'").get();
+  if (!row || !row.value) return { ...EMPTY_ONBOARDING };
+  try {
+    return { ...EMPTY_ONBOARDING, ...JSON.parse(row.value) };
+  } catch {
+    return { ...EMPTY_ONBOARDING };
+  }
+}
+
+function saveOnboarding(next) {
+  const onboarding = { ...EMPTY_ONBOARDING, ...next };
+  const { getDb } = require("./lib/db");
+  getDb()
+    .prepare("INSERT OR REPLACE INTO workspace_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))")
+    .run("onboarding", JSON.stringify(onboarding));
+  refreshWorkspaceMirror();
+  return onboarding;
+}
+
+function patchOnboarding(patch) {
+  const timestamp = nowIso();
+  return saveOnboarding({ ...getOnboarding(), ...patch, updatedAt: timestamp });
+}
+
+function invalidatePermissionReview() {
+  const timestamp = nowIso();
+  return saveOnboarding({
+    ...getOnboarding(),
+    permissionsReviewedAt: "",
+    permissionsChangedAt: timestamp,
+    completedAt: "",
+    updatedAt: timestamp,
+  });
+}
+
 function requirePermission(ctx, session, permId) {
   const user = userRepo.findById(session.userId);
   if (!user) {
@@ -148,6 +198,73 @@ function hasPermission(userId, permId) {
   if (user.role === "owner") return true;
   const permissions = getPermissions();
   return (permissions[user.role] || []).includes(permId);
+}
+
+const CUSTOMER_PATCH_LABELS = {
+  name: "姓名",
+  phone: "电话",
+  stage: "阶段",
+  status: "状态",
+  riskLevel: "风险等级",
+  issue: "主诉/主要问题",
+  assessment: "初步评估",
+  goal: "康复目标",
+  contraindications: "禁忌/注意事项",
+  nextFollowupDate: "下次跟进日期",
+  nextTreatmentDate: "下次复诊/治疗日期",
+  operationsOwnerId: "负责运营",
+  therapistId: "负责治疗师",
+  renewalIntent: "续费意向",
+  riskReason: "风险原因",
+};
+
+function describeCustomerPatch(body) {
+  return Object.keys(body)
+    .map((key) => CUSTOMER_PATCH_LABELS[key] || key)
+    .join("、");
+}
+
+function canPatchCustomer(session, user, customer, patch) {
+  if (!user) return false;
+  if (user.role === "owner" || hasPermission(session.userId, "customer_pool.manage")) return true;
+  if (user.role !== "therapist" || customer.therapistId !== session.userId) return false;
+
+  const therapistFields = new Set([
+    "assessment",
+    "goal",
+    "contraindications",
+    "nextTreatmentDate",
+    "lastVisit",
+    "adherence",
+    "summary",
+  ]);
+  const keys = Object.keys(patch);
+  if (!keys.every((key) => therapistFields.has(key))) return false;
+  return (
+    hasPermission(session.userId, "therapy.schedule") ||
+    hasPermission(session.userId, "rehab.feedback") ||
+    hasPermission(session.userId, "plan.manage")
+  );
+}
+
+function validateCustomerUserRefs(body) {
+  if (body.operationsOwnerId) {
+    const owner = userRepo.findById(body.operationsOwnerId);
+    if (!owner) return "负责运营不存在，请重新选择";
+    if (!["owner", "operations"].includes(owner.role)) return "负责运营必须是老板/管理员或运营人员";
+  }
+  if (body.therapistId) {
+    const therapist = userRepo.findById(body.therapistId);
+    if (!therapist) return "负责治疗师不存在，请重新选择";
+    if (therapist.role !== "therapist") return "负责治疗师必须是康复治疗师";
+  }
+  return null;
+}
+
+function validateTaskRefs(body) {
+  if (body.customerId && !customerRepo.findById(body.customerId)) return "关联客户不存在，请重新选择";
+  if (body.assignedUserId && !userRepo.findById(body.assignedUserId)) return "具体负责人不存在，请重新选择";
+  return null;
 }
 
 function today() {
@@ -288,6 +405,12 @@ router.add("GET", "/workspace/permissions", (ctx) => {
   sendJson(ctx.res, 200, { permissions: getPermissions() }, ctx.req);
 });
 
+router.add("GET", "/workspace/onboarding", (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  sendJson(ctx.res, 200, { onboarding: getOnboarding() }, ctx.req);
+});
+
 router.add("POST", "/workspace/sync", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
@@ -336,6 +459,7 @@ router.add("POST", "/workspace/sync", async (ctx) => {
     meta: incoming.meta || current.meta,
     ai: incoming.ai || current.ai,
     permissions: incoming.permissions || current.permissions,
+    onboarding: incoming.onboarding || current.onboarding || getOnboarding(),
     users: mergedUsers,
     customers: Array.isArray(incoming.customers) ? incoming.customers : current.customers,
     tasks: Array.isArray(incoming.tasks) ? incoming.tasks : current.tasks,
@@ -553,28 +677,23 @@ router.add("GET", "/customers", (ctx) => {
   const currentUser = userRepo.findById(session.userId);
   if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
 
-  let list = customerRepo.findAll();
+  const q = ctx.url.searchParams;
+  const filters = {
+    search: q.get("search") || "",
+    stage: q.get("stage") || "",
+    status: q.get("status") || "",
+    therapistId: q.get("therapistId") || "",
+    operationsOwnerId: q.get("operationsOwnerId") || "",
+    renewalIntent: q.get("renewalIntent") || "",
+    riskLevel: q.get("riskLevel") ? Number(q.get("riskLevel")) : undefined,
+  };
 
   // 数据级权限：therapist 只能看自己负责的客户
   if (currentUser.role === "therapist") {
-    list = list.filter((c) => c.therapistId === session.userId);
+    filters.therapistId = session.userId;
   }
 
-  const q = ctx.url.searchParams;
-  const search = (q.get("search") || "").toLowerCase();
-  const stage = q.get("stage");
-  const status = q.get("status");
-  if (search) {
-    list = list.filter(
-      (c) =>
-        c.name.toLowerCase().includes(search) ||
-        (c.phone || "").includes(search) ||
-        (c.issue || "").toLowerCase().includes(search) ||
-        (c.tags || []).some((tag) => String(tag).toLowerCase().includes(search))
-    );
-  }
-  if (stage) list = list.filter((c) => c.stage === stage);
-  if (status) list = list.filter((c) => c.status === status);
+  const list = customerRepo.findAll(filters);
   sendJson(ctx.res, 200, paginate(list, q.get("page"), q.get("pageSize")), ctx.req);
 });
 
@@ -586,6 +705,8 @@ router.add("POST", "/customers", async (ctx) => {
   const body = await readJson(ctx.req);
   const err = validateCustomerCreate(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
+  const refErr = validateCustomerUserRefs(body);
+  if (refErr) return sendJson(ctx.res, 400, { error: "bad_request", message: refErr }, ctx.req);
 
   const newCustomer = customerRepo.create({
     id: "cust-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
@@ -645,25 +766,31 @@ router.add("POST", "/customers/:id/followups", async (ctx) => {
   if (!body.date || typeof body.date !== "string") {
     return sendJson(ctx.res, 400, { error: "bad_request", message: "date 必填" }, ctx.req);
   }
-  if (!body.content || typeof body.content !== "string" || body.content.length > 4000) {
-    return sendJson(ctx.res, 400, { error: "bad_request", message: "content 必填且长度不超过 4000" }, ctx.req);
+  const summary = String(body.summary || body.content || "").trim();
+  if (!summary || summary.length > 4000) {
+    return sendJson(ctx.res, 400, { error: "bad_request", message: "summary 必填且长度不超过 4000" }, ctx.req);
   }
 
   const followup = {
     id: "followup-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
     date: body.date,
-    content: body.content,
+    type: typeof body.type === "string" && body.type.trim() ? body.type.trim().slice(0, 128) : "跟进记录",
+    summary,
+    progress: typeof body.progress === "string" ? body.progress.slice(0, 4000) : "",
+    attention: typeof body.attention === "string" ? body.attention.slice(0, 4000) : "",
+    feeling: typeof body.feeling === "string" ? body.feeling.slice(0, 4000) : "",
+    plan: typeof body.plan === "string" ? body.plan.slice(0, 4000) : "",
     createdBy: session.userId,
     createdAt: new Date().toISOString(),
   };
 
-  const followups = [...(customer.followups || []), followup];
-  const updated = customerRepo.update(ctx.params.id, { followups });
+  const followups = [followup, ...(customer.followups || [])];
+  const updated = customerRepo.update(ctx.params.id, { followups, lastVisit: body.date });
   recordActivity({
-    type: followup.type || "跟进记录",
+    type: followup.type,
     customerId: ctx.params.id,
     actor: actorName(session.userId),
-    content: followup.content,
+    content: followup.summary,
     date: followup.date,
   });
   refreshWorkspaceMirror();
@@ -686,33 +813,25 @@ router.add("GET", "/tasks", (ctx) => {
   const currentUser = userRepo.findById(session.userId);
   if (!currentUser) return sendJson(ctx.res, 404, { error: "user_not_found", message: "用户不存在" }, ctx.req);
 
-  let list = taskRepo.findAll();
+  const q = ctx.url.searchParams;
+  const filter = q.get("filter");
+  const filters = {
+    search: q.get("search") || "",
+    status: q.get("status") || (filter === "open" || filter === "done" ? filter : ""),
+    customerId: q.get("customerId") || "",
+    type: q.get("type") || "",
+    assignedRole: q.get("assignedRole") || "",
+    assignedUserId: q.get("assignedUserId") || "",
+    priority: q.get("priority") || "",
+  };
 
   // 数据级权限：therapist 只能看分配给自己的任务
   if (currentUser.role === "therapist") {
-    list = list.filter((t) => t.assignedUserId === session.userId);
+    filters.assignedUserId = session.userId;
   }
 
-  const q = ctx.url.searchParams;
-  const filter = q.get("filter");
-  const search = (q.get("search") || "").toLowerCase();
-  const status = q.get("status");
-  const customerId = q.get("customerId");
-  const assignedUserId = q.get("assignedUserId");
-  const priority = q.get("priority");
+  let list = taskRepo.findAll(filters);
   const todayStr = today();
-  if (search) {
-    list = list.filter(
-      (t) =>
-        t.title.toLowerCase().includes(search) ||
-        (t.note || "").toLowerCase().includes(search) ||
-        (t.type || "").toLowerCase().includes(search)
-    );
-  }
-  if (status) list = list.filter((t) => t.status === status);
-  if (customerId) list = list.filter((t) => t.customerId === customerId);
-  if (assignedUserId) list = list.filter((t) => t.assignedUserId === assignedUserId);
-  if (priority) list = list.filter((t) => t.priority === priority);
   if (filter === "today") list = list.filter((t) => t.status === "open" && t.dueDate === todayStr);
   else if (filter === "week")
     list = list.filter((t) => {
@@ -735,6 +854,8 @@ router.add("POST", "/tasks", async (ctx) => {
   const body = await readJson(ctx.req);
   const err = validateTaskCreate(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
+  const refErr = validateTaskRefs(body);
+  if (refErr) return sendJson(ctx.res, 400, { error: "bad_request", message: refErr }, ctx.req);
 
   const newTask = taskRepo.create({
     id: "task-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
@@ -842,21 +963,28 @@ router.add("GET", "/activities", (ctx) => {
 router.add("PATCH", "/customers/:id", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
-  if (!requirePermission(ctx, session, "customer_pool.manage")) return;
   const body = await readJson(ctx.req);
   const err = validateCustomerPatch(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
+  const refErr = validateCustomerUserRefs(body);
+  if (refErr) return sendJson(ctx.res, 400, { error: "bad_request", message: refErr }, ctx.req);
 
   const customer = customerRepo.findById(ctx.params.id);
   if (!customer) return sendJson(ctx.res, 404, { error: "not_found", message: "客户不存在" }, ctx.req);
 
   // 数据级权限：therapist 只能修改自己负责的客户
   const currentUser = userRepo.findById(session.userId);
-  if (currentUser && currentUser.role === "therapist" && customer.therapistId !== session.userId) {
+  if (!canPatchCustomer(session, currentUser, customer, body)) {
     return sendJson(ctx.res, 403, { error: "forbidden", message: "无权修改此客户" }, ctx.req);
   }
 
   const updated = customerRepo.update(ctx.params.id, body);
+  recordActivity({
+    type: "客户资料更新",
+    customerId: ctx.params.id,
+    actor: actorName(session.userId),
+    content: `更新了：${describeCustomerPatch(body)}`,
+  });
   refreshWorkspaceMirror();
   audit.record({
     userId: session.userId,
@@ -875,6 +1003,8 @@ router.add("PATCH", "/tasks/:id", async (ctx) => {
   const body = await readJson(ctx.req);
   const err = validateTaskPatch(body);
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
+  const refErr = validateTaskRefs(body);
+  if (refErr) return sendJson(ctx.res, 400, { error: "bad_request", message: refErr }, ctx.req);
 
   const task = taskRepo.findById(ctx.params.id);
   if (!task) return sendJson(ctx.res, 404, { error: "not_found", message: "任务不存在" }, ctx.req);
@@ -1053,7 +1183,7 @@ router.add("PATCH", "/workspace/permissions", async (ctx) => {
   getDb()
     .prepare("INSERT OR REPLACE INTO workspace_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))")
     .run("permissions", JSON.stringify(permissions));
-  refreshWorkspaceMirror();
+  const onboarding = invalidatePermissionReview();
 
   audit.record({
     userId: session.userId,
@@ -1061,7 +1191,26 @@ router.add("PATCH", "/workspace/permissions", async (ctx) => {
     ip: ctx.ip,
     userAgent: ctx.req.headers["user-agent"],
   });
-  sendJson(ctx.res, 200, { ok: true, permissions }, ctx.req);
+  sendJson(ctx.res, 200, { ok: true, permissions, onboarding }, ctx.req);
+});
+
+router.add("PATCH", "/workspace/onboarding", async (ctx) => {
+  const session = requireAuth(ctx);
+  if (!session) return;
+  if (!requirePermission(ctx, session, "permissions.manage")) return;
+  const body = await readJson(ctx.req);
+  const err = validateOnboardingPatch(body);
+  if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
+
+  const onboarding = patchOnboarding(body);
+
+  audit.record({
+    userId: session.userId,
+    action: "workspace.onboarding.patch",
+    ip: ctx.ip,
+    userAgent: ctx.req.headers["user-agent"],
+  });
+  sendJson(ctx.res, 200, { ok: true, onboarding }, ctx.req);
 });
 
 // ─── AI proxy (key stays server-side) ───

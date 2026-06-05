@@ -9,9 +9,18 @@ const props = withDefaults(
     title?: string;
     description?: string;
     width?: string;
+    closeOnOutside?: boolean;
+    closeOnEscape?: boolean;
     class?: string;
   }>(),
-  { title: "", description: "", width: "min(560px, calc(100vw - 32px))", class: "" }
+  {
+    title: "",
+    description: "",
+    width: "min(560px, calc(100vw - 32px))",
+    closeOnOutside: true,
+    closeOnEscape: true,
+    class: "",
+  }
 );
 
 const emit = defineEmits<{ (e: "update:open", value: boolean): void }>();
@@ -25,7 +34,7 @@ function close() {
 
 function onKeydown(event: KeyboardEvent) {
   if (!props.open) return;
-  if (event.key === "Escape") {
+  if (event.key === "Escape" && props.closeOnEscape) {
     close();
     return;
   }
@@ -49,7 +58,10 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => window.addEventListener("keydown", onKeydown));
-onUnmounted(() => window.removeEventListener("keydown", onKeydown));
+onUnmounted(() => {
+  window.removeEventListener("keydown", onKeydown);
+  document.body.style.overflow = "";
+});
 
 watch(
   () => props.open,
@@ -84,7 +96,12 @@ const panelClass = computed(() =>
       enter-from-class="opacity-0"
       leave-to-class="opacity-0"
     >
-      <div v-if="open" class="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm" aria-hidden="true" @click="close" />
+      <div
+        v-if="open"
+        class="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm"
+        aria-hidden="true"
+        @click="closeOnOutside && close()"
+      />
     </Transition>
     <Transition
       enter-active-class="transition-transform duration-200 ease-out"

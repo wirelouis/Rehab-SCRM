@@ -74,6 +74,12 @@ function createTestWorkspace(overrides = {}) {
         "settings.view",
       ],
     },
+    onboarding: {
+      permissionsReviewedAt: "",
+      permissionsChangedAt: "",
+      completedAt: "",
+      updatedAt: "",
+    },
     users: Object.values(TEST_ACCOUNTS),
     customers: [],
     tasks: [],

@@ -13,7 +13,7 @@ const OWNER = {
   id: "e2e-user-owner",
   account: "e2e-owner",
   name: "吴总",
-  title: "门店老板",
+  title: "老板/管理员",
   role: "owner",
 };
 
@@ -52,6 +52,12 @@ function seedWorkspace() {
       ],
     },
     users: [OWNER],
+    onboarding: {
+      permissionsReviewedAt: "",
+      permissionsChangedAt: "",
+      completedAt: "",
+      updatedAt: "",
+    },
     customers: [
       {
         id: "c-seed",
@@ -64,12 +70,18 @@ function seedWorkspace() {
         status: "待跟进",
         riskLevel: 2,
         issue: "测试问题",
+        assessment: "",
         goal: "测试目标",
+        contraindications: "",
+        nextFollowupDate: "",
+        nextTreatmentDate: "",
         tags: ["测试"],
         operationsOwnerId: "",
         therapistId: "",
         packageValue: 0,
         expectedRenewalValue: 0,
+        renewalIntent: "未评估",
+        riskReason: "",
         lastVisit: todayStr,
         adherence: "中",
         intentScore: 60,
@@ -85,7 +97,7 @@ function seedWorkspace() {
         id: "t-seed",
         customerId: "c-seed",
         title: "种子任务-待完成",
-        type: "回访排期",
+        type: "客户回访",
         dueDate: todayStr,
         priority: "high",
         status: "open",
@@ -122,6 +134,9 @@ async function mockBackend(page: Page) {
     }
     if (filter === "done") {
       return workspaceState.tasks.filter((task) => task.status === "done");
+    }
+    if (filter === "overdue") {
+      return workspaceState.tasks.filter((task) => task.status === "open" && task.dueDate < todayStr);
     }
     if (filter === "open") {
       return workspaceState.tasks.filter((task) => task.status === "open");
@@ -174,6 +189,25 @@ async function mockBackend(page: Page) {
       body: JSON.stringify({ permissions: workspaceState.permissions }),
     })
   );
+  await page.route("**/workspace/onboarding", async (route) => {
+    if (route.request().method() === "PATCH") {
+      workspaceState.onboarding = {
+        ...workspaceState.onboarding,
+        ...route.request().postDataJSON(),
+        updatedAt: new Date().toISOString(),
+      };
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ok: true, onboarding: workspaceState.onboarding }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ onboarding: workspaceState.onboarding }),
+    });
+  });
   await page.route("**/workspace", (route) =>
     route.fulfill({
       status: 200,
@@ -238,11 +272,11 @@ async function mockBackend(page: Page) {
       id: `e2e-followup-${customer.followups.length + 1}`,
       date: body.date || todayStr,
       type: "跟进记录",
-      summary: body.content || "",
-      progress: "",
-      attention: "",
-      feeling: "",
-      plan: "",
+      summary: body.summary || body.content || "",
+      progress: body.progress || "",
+      attention: body.attention || "",
+      feeling: body.feeling || "",
+      plan: body.plan || "",
     };
     customer.followups.unshift(followup);
     return route.fulfill({
@@ -321,6 +355,8 @@ test("核心流程：登录 → 新建客户 → 加跟进 → 完成任务", as
 
   // 进入工作台
   await expect(page).toHaveURL(/#\/dashboard/);
+  await expect(page.getByText("已创建任务")).toBeVisible();
+  await expect(page.getByText("创建第一条任务")).toHaveCount(0);
 
   // 2. 新建客户
   await page.getByRole("link", { name: "客户管理" }).click();
@@ -336,14 +372,14 @@ test("核心流程：登录 → 新建客户 → 加跟进 → 完成任务", as
   // 3. 进详情 + 加跟进
   await page.getByRole("link", { name: /E2E 客户/ }).click();
   await expect(page).toHaveURL(/#\/customers\//);
-  await expect(page.getByRole("heading", { name: "E2E 客户", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "E2E 客户", level: 1 })).toBeVisible();
 
-  await page.getByRole("button", { name: "新增跟进" }).click();
+  await page.getByRole("button", { name: "新增跟进" }).first().click();
   await page.getByPlaceholder("本次跟进的核心结论").fill("e2e 跟进记录：首次评估完成");
   await page.getByRole("button", { name: "保存跟进" }).click();
 
   // 时间线出现该跟进
-  await expect(page.getByText("e2e 跟进记录：首次评估完成")).toBeVisible();
+  await expect(page.getByText("e2e 跟进记录：首次评估完成", { exact: true })).toBeVisible();
 
   // 4. 回任务中心完成任务（默认「今日」筛选）
   await page.getByRole("link", { name: "任务中心" }).click();
@@ -351,6 +387,13 @@ test("核心流程：登录 → 新建客户 → 加跟进 → 完成任务", as
   await expect(page.getByText("种子任务-待完成")).toBeVisible();
   await page.getByRole("button", { name: "标记完成" }).click();
 
-  // 该任务完成后离开「今日」列表 → 今日为空
+  // 该任务完成后离开「今日待处理」列表，并同步刷新各 tab 计数
   await expect(page.getByText("当前筛选下没有任务")).toBeVisible();
+  await expect(page.getByRole("button", { name: /今日待处理\s*0/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /本周待处理\s*0/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /已完成\s*1/ })).toBeVisible();
+  await page.getByRole("button", { name: /已完成\s*1/ }).click();
+  await expect(page.getByText("种子任务-待完成")).toBeVisible();
+  await page.getByRole("button", { name: /今日待处理\s*0/ }).click();
+  await expect(page.getByText("种子任务-待完成")).toHaveCount(0);
 });

@@ -2,10 +2,18 @@
 import { watch, ref, onMounted, onUnmounted, nextTick } from "vue";
 import { X } from "lucide-vue-next";
 
-const props = defineProps<{
-  open: boolean;
-  title?: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    title?: string;
+    closeOnOutside?: boolean;
+    closeOnEscape?: boolean;
+  }>(),
+  {
+    closeOnOutside: true,
+    closeOnEscape: true,
+  }
+);
 
 const emit = defineEmits<{
   (e: "update:open", value: boolean): void;
@@ -22,7 +30,7 @@ function close() {
 function onKeydown(event: KeyboardEvent) {
   if (!props.open) return;
   if (event.key === "Escape") {
-    close();
+    if (props.closeOnEscape) close();
     return;
   }
   if (event.key === "Tab" && dialogRef.value) {
@@ -76,7 +84,11 @@ watch(
       leave-from-class="opacity-100"
       leave-to-class="opacity-0"
     >
-      <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" @click.self="close">
+      <div
+        v-if="open"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        @click.self="props.closeOnOutside && close()"
+      >
         <Transition
           enter-active-class="transition-all duration-200"
           enter-from-class="scale-95 opacity-0"
@@ -88,7 +100,7 @@ watch(
           <div
             v-if="open"
             ref="dialogRef"
-            class="relative w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl focus:outline-none"
+            class="relative max-h-[calc(100vh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-card p-6 shadow-2xl focus:outline-none"
             role="dialog"
             aria-modal="true"
             :aria-labelledby="title ? 'dialog-title' : undefined"

@@ -7,6 +7,7 @@ const {
   validateTaskPatch,
   validateMetaPatch,
   validateAiPatch,
+  validateOnboardingPatch,
   validateUserCreate,
   validatePasswordChange,
 } = require("../lib/validators");
@@ -131,6 +132,16 @@ test("validateAiPatch: rejects invalid temperature", () => {
 
 test("validateAiPatch: passes valid patch", () => {
   assert.equal(validateAiPatch({ enabled: true, baseUrl: "https://api.openai.com/v1", model: "gpt-4" }), null);
+});
+
+// ─── Onboarding ───
+test("validateOnboardingPatch: rejects unknown fields", () => {
+  assert.match(validateOnboardingPatch({ roleConfirmed: true }), /未知字段/);
+});
+
+test("validateOnboardingPatch: passes valid confirmation patch", () => {
+  assert.equal(validateOnboardingPatch({ permissionsReviewedAt: "2026-06-05T08:00:00.000Z" }), null);
+  assert.equal(validateOnboardingPatch({ completedAt: "" }), null);
 });
 
 // ─── Sync ───

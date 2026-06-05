@@ -107,7 +107,7 @@ test("init-admin help explains owner setup without legacy placeholders", () => {
 
   try {
     assert.equal(result.status, 0, result.stderr || result.stdout);
-    assert.match(result.stdout, /第一个账号固定为 owner/);
+    assert.match(result.stdout, /第一个账号固定为老板\/管理员（owner）/);
     assert.doesNotMatch(result.stdout, legacyOutputPattern);
   } finally {
     cleanupDataDir(dataDir);
@@ -157,6 +157,12 @@ test("init-admin creates first owner in non-interactive mode", () => {
     assert.equal(workspace.users[0].name, "Init Owner");
     assert.equal(workspace.users[0].title, "老板/管理员");
     assert.equal(workspace.users[0].role, "owner");
+    assert.deepEqual(workspace.onboarding, {
+      permissionsReviewedAt: "",
+      permissionsChangedAt: "",
+      completedAt: "",
+      updatedAt: "",
+    });
     assert.notEqual(workspace.users[0].password, "StrongPass123");
     assert.match(workspace.users[0].password, /^\$2[aby]\$/);
     assert.ok(fs.existsSync(path.join(dataDir, "workspace.db")));

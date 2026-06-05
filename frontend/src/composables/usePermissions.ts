@@ -19,8 +19,8 @@ export function usePermissions() {
   const isOwner = computed(() => auth.role === "owner");
   // 用户管理：owner 可管全部账号；其他角色只能改自己的密码
   const canManageUsers = computed(() => can("permissions.manage") || isOwner.value);
-  // 权限矩阵：仅 owner（permissions.manage）可编辑
-  const canManagePermissions = computed(() => can("permissions.manage"));
+  // 权限矩阵：owner 始终可编辑；其他角色需显式拥有 permissions.manage
+  const canManagePermissions = computed(() => can("permissions.manage") || isOwner.value);
   // AI 配置编辑
   const canManageAi = computed(() => can("ai.manage"));
   // AI 内容生成

@@ -127,6 +127,7 @@ function syncToDatabase(workspace) {
       metaStmt.run("ai_temperature", String(workspace.ai?.temperature || 0.4));
       metaStmt.run("ai_lastCheckedAt", workspace.ai?.lastCheckedAt || "");
       metaStmt.run("permissions", JSON.stringify(workspace.permissions || {}));
+      metaStmt.run("onboarding", JSON.stringify(workspace.onboarding || {}));
 
       // 2. 同步 users
       const userStmt = database.prepare(`
@@ -148,10 +149,11 @@ function syncToDatabase(workspace) {
       const customerStmt = database.prepare(`
         INSERT INTO customers (
           id, name, gender, age, phone, source, stage, status, risk_level,
-          issue, goal, package_value, expected_renewal_value, last_visit,
+          issue, assessment, goal, contraindications, next_followup_date, next_treatment_date,
+          package_value, expected_renewal_value, renewal_intent, risk_reason, last_visit,
           adherence, intent_score, operations_owner_id, therapist_id,
           tags, summary, member_message, team_plan, ai, followups, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
           gender = excluded.gender,
@@ -162,9 +164,15 @@ function syncToDatabase(workspace) {
           status = excluded.status,
           risk_level = excluded.risk_level,
           issue = excluded.issue,
+          assessment = excluded.assessment,
           goal = excluded.goal,
+          contraindications = excluded.contraindications,
+          next_followup_date = excluded.next_followup_date,
+          next_treatment_date = excluded.next_treatment_date,
           package_value = excluded.package_value,
           expected_renewal_value = excluded.expected_renewal_value,
+          renewal_intent = excluded.renewal_intent,
+          risk_reason = excluded.risk_reason,
           last_visit = excluded.last_visit,
           adherence = excluded.adherence,
           intent_score = excluded.intent_score,
@@ -190,9 +198,15 @@ function syncToDatabase(workspace) {
           c.status,
           c.riskLevel || null,
           c.issue || "",
+          c.assessment || "",
           c.goal || "",
+          c.contraindications || "",
+          c.nextFollowupDate || "",
+          c.nextTreatmentDate || "",
           c.packageValue || null,
           c.expectedRenewalValue || null,
+          c.renewalIntent || "",
+          c.riskReason || "",
           c.lastVisit || "",
           c.adherence || "",
           c.intentScore || null,
@@ -303,6 +317,14 @@ function loadFromDatabase() {
       lastCheckedAt: metaMap.ai_lastCheckedAt || "",
     };
     workspace.permissions = metaMap.permissions ? JSON.parse(metaMap.permissions) : {};
+    workspace.onboarding = metaMap.onboarding
+      ? JSON.parse(metaMap.onboarding)
+      : {
+          permissionsReviewedAt: "",
+          permissionsChangedAt: "",
+          completedAt: "",
+          updatedAt: "",
+        };
 
     // 2. 读取 users
     workspace.users = database.prepare("SELECT * FROM users ORDER BY created_at").all();
@@ -320,9 +342,15 @@ function loadFromDatabase() {
       status: c.status,
       riskLevel: c.risk_level || null,
       issue: c.issue || "",
+      assessment: c.assessment || "",
       goal: c.goal || "",
+      contraindications: c.contraindications || "",
+      nextFollowupDate: c.next_followup_date || "",
+      nextTreatmentDate: c.next_treatment_date || "",
       packageValue: c.package_value || null,
       expectedRenewalValue: c.expected_renewal_value || null,
+      renewalIntent: c.renewal_intent || "",
+      riskReason: c.risk_reason || "",
       lastVisit: c.last_visit || "",
       adherence: c.adherence || "",
       intentScore: c.intent_score || null,

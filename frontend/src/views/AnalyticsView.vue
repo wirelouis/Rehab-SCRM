@@ -48,10 +48,10 @@ function permLabelsForRole(role: Role): string[] {
     </div>
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <MetricCard label="客户总量" :value="metrics.count" tone="brand" hint="当前纳入经营的客户" />
-      <MetricCard label="平均意向分" :value="metrics.avgIntent" tone="violet" hint="续费与转化成熟度" />
-      <MetricCard label="高风险占比" :value="metrics.highRiskPct + '%'" tone="danger" hint="需管理层关注的风险程度" />
-      <MetricCard label="平均阶段推进" :value="metrics.avgStage + '%'" tone="ok" hint="当前阶段推进完成度" />
+      <MetricCard label="经营客户规模" :value="metrics.count" tone="brand" hint="当前纳入分析的客户数" />
+      <MetricCard label="平均续费意向" :value="metrics.avgIntent" tone="violet" hint="越高代表转化沟通越成熟" />
+      <MetricCard label="风险客户比例" :value="metrics.highRiskPct + '%'" tone="danger" hint="风险等级较高的客户占比" />
+      <MetricCard label="阶段推进率" :value="metrics.avgStage + '%'" tone="ok" hint="客户整体向后续阶段推进的程度" />
     </div>
 
     <div class="grid gap-6 lg:grid-cols-2">

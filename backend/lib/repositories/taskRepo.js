@@ -16,14 +16,14 @@ function create(data) {
 
   stmt.run(
     data.id,
-    data.customerId || "",
+    data.customerId || null,
     data.title,
     data.type || "",
     data.dueDate || "",
     data.priority || "",
     data.status || "open",
     data.assignedRole || "",
-    data.assignedUserId || "",
+    data.assignedUserId || null,
     data.note || "",
     data.completedAt || "",
     data.nextStep || "",
@@ -56,6 +56,14 @@ function findAll(filters = {}) {
     conditions.push("customer_id = ?");
     params.push(filters.customerId);
   }
+  if (filters.type) {
+    conditions.push("type = ?");
+    params.push(filters.type);
+  }
+  if (filters.assignedRole) {
+    conditions.push("assigned_role = ?");
+    params.push(filters.assignedRole);
+  }
   if (filters.assignedUserId) {
     conditions.push("assigned_user_id = ?");
     params.push(filters.assignedUserId);
@@ -63,6 +71,11 @@ function findAll(filters = {}) {
   if (filters.priority) {
     conditions.push("priority = ?");
     params.push(filters.priority);
+  }
+  if (filters.search) {
+    conditions.push("(title LIKE ? OR note LIKE ? OR type LIKE ?)");
+    const pattern = `%${filters.search}%`;
+    params.push(pattern, pattern, pattern);
   }
 
   const sql = `SELECT * FROM tasks WHERE ${conditions.join(" AND ")} ORDER BY due_date ASC, created_at DESC`;
@@ -103,7 +116,11 @@ function update(id, data) {
     if (!allowedFields.includes(key)) continue;
     const dbField = fieldMap[key] || key;
     fields.push(`${dbField} = ?`);
-    params.push(data[key]);
+    if (["customerId", "assignedUserId"].includes(key) && !data[key]) {
+      params.push(null);
+    } else {
+      params.push(data[key]);
+    }
   }
 
   if (fields.length === 0) return findById(id);

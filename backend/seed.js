@@ -44,6 +44,12 @@ module.exports = function seedWorkspace() {
         "settings.view",
       ],
     },
+    onboarding: {
+      permissionsReviewedAt: "",
+      permissionsChangedAt: "",
+      completedAt: "",
+      updatedAt: "",
+    },
     users: [],
     customers: [],
     tasks: [],

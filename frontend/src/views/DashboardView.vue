@@ -28,37 +28,138 @@ const greeting = computed(() => {
 
 const roleTitle = computed(() => (auth.role ? roleMeta[auth.role].dashboardTitle : "工作台"));
 
-const metricList = computed(() => [
-  {
-    label: "今日跟进",
-    value: workspace.todayTasks.length,
-    hint: "需在今天完成的任务",
-    tone: "brand" as const,
-  },
-  {
-    label: "高风险客户",
-    value: workspace.highRiskCustomers.length,
-    hint: "风险等级 4 及以上",
-    tone: "danger" as const,
-  },
-  {
-    label: "待续费",
-    value: workspace.renewalCustomers.length,
-    hint: "处于续费窗口的客户",
-    tone: "warn" as const,
-  },
-  {
-    label: "客户总数",
-    value: workspace.customers.length,
-    hint: "活跃在册客户",
-    tone: "ok" as const,
-  },
-]);
+const roleMode = computed(() => auth.role || "operations");
+const myCustomers = computed(() => {
+  if (roleMode.value !== "therapist") return workspace.customers;
+  return workspace.customers.filter((customer) => customer.therapistId === auth.user?.id || !customer.therapistId);
+});
+const therapistTreatmentCustomers = computed(() =>
+  myCustomers.value
+    .filter((customer) => customer.nextTreatmentDate && customer.nextTreatmentDate >= today())
+    .slice(0, 6)
+);
+const operationsFocusCustomers = computed(() =>
+  [
+    ...workspace.followupDueCustomers,
+    ...workspace.staleFollowupCustomers,
+    ...workspace.renewalCustomers,
+    ...workspace.highRiskCustomers,
+  ]
+    .filter((customer, index, list) => list.findIndex((item) => item.id === customer.id) === index)
+    .slice(0, 6)
+);
+const operationsFocusCount = computed(
+  () =>
+    [
+      ...workspace.followupDueCustomers,
+      ...workspace.staleFollowupCustomers,
+      ...workspace.renewalCustomers,
+      ...workspace.highRiskCustomers,
+    ].filter((customer, index, list) => list.findIndex((item) => item.id === customer.id) === index).length
+);
 
-const todayList = computed(() => workspace.todayTasks.slice(0, 6));
+const metricList = computed(() => {
+  if (roleMode.value === "owner") {
+    return [
+      {
+        label: "今日需处理",
+        value: workspace.overdueTasks.length + workspace.todayTasks.length,
+        hint: `逾期 ${workspace.overdueTasks.length} 项，今天到期 ${workspace.todayTasks.length} 项`,
+        tone: "brand" as const,
+      },
+      {
+        label: "需要关注客户",
+        value: workspace.highRiskCustomers.length,
+        hint: "高风险或需要负责人介入",
+        tone: "danger" as const,
+      },
+      {
+        label: "可能续费客户",
+        value: workspace.renewalCustomers.length,
+        hint: "处于续费窗口或已有意向",
+        tone: "warn" as const,
+      },
+      {
+        label: "逾期未处理任务",
+        value: workspace.overdueTasks.length,
+        hint: "已超过截止日期仍未完成",
+        tone: "slate" as const,
+      },
+    ];
+  }
+  if (roleMode.value === "therapist") {
+    return [
+      { label: "今日治疗任务", value: workspace.todayTasks.length, hint: "今天需要处理或反馈", tone: "brand" as const },
+      { label: "我负责的客户", value: myCustomers.value.length, hint: "与自己相关的客户", tone: "ok" as const },
+      {
+        label: "复诊/治疗临近",
+        value: workspace.treatmentDueCustomers.length,
+        hint: "今日或明日复诊/治疗",
+        tone: "warn" as const,
+      },
+      {
+        label: "逾期未处理任务",
+        value: workspace.overdueTasks.length,
+        hint: "需要尽快反馈或补记录",
+        tone: "danger" as const,
+      },
+    ];
+  }
+  return [
+    { label: "今日需跟进", value: workspace.todayTasks.length, hint: "今天到期的客户动作", tone: "brand" as const },
+    {
+      label: "需主动联系客户",
+      value: operationsFocusCount.value,
+      hint: "跟进临近、久未联系或风险升高",
+      tone: "warn" as const,
+    },
+    {
+      label: "可能续费客户",
+      value: workspace.renewalCustomers.length,
+      hint: "适合主动确认方案",
+      tone: "violet" as const,
+    },
+    {
+      label: "高风险需处理",
+      value: workspace.highRiskCustomers.length,
+      hint: "需要明确处理动作",
+      tone: "danger" as const,
+    },
+  ];
+});
+
+const todayList = computed(() => {
+  if (roleMode.value === "owner") return [...workspace.overdueTasks, ...workspace.todayTasks].slice(0, 6);
+  return workspace.todayTasks.slice(0, 6);
+});
 const upcomingList = computed(() => workspace.openTasks.filter((t) => t.dueDate > today()).slice(0, 6));
 const overdueList = computed(() => workspace.overdueTasks.slice(0, 6));
 const activityList = computed(() => workspace.activities.slice(0, 8));
+const taskPanelTitle = computed(() => {
+  if (roleMode.value === "owner") return "团队积压与今日任务";
+  if (roleMode.value === "therapist") return "今日治疗与反馈任务";
+  return "今日跟进任务";
+});
+const taskPanelDescription = computed(() => {
+  if (roleMode.value === "owner")
+    return `逾期 ${workspace.overdueTasks.length} 项，今日 ${workspace.todayTasks.length} 项`;
+  if (roleMode.value === "therapist") return "优先处理自己负责客户的治疗反馈";
+  return "优先完成到期跟进、回访和续费沟通";
+});
+const sidePanelTitle = computed(() => {
+  if (roleMode.value === "owner") return "客户阶段分布";
+  if (roleMode.value === "therapist") return "复诊/治疗安排";
+  return "待跟进与续费客户";
+});
+const sidePanelDescription = computed(() => {
+  if (roleMode.value === "owner") return "按阶段查看客户结构";
+  if (roleMode.value === "therapist") return "自己负责客户的下一次治疗节奏";
+  return "今天最值得主动推进的客户";
+});
+const sideCustomers = computed(() => {
+  if (roleMode.value === "therapist") return therapistTreatmentCustomers.value;
+  return operationsFocusCustomers.value;
+});
 
 function gotoTask(taskId: string) {
   router.push({ name: "tasks", query: { focus: taskId } });
@@ -99,7 +200,7 @@ function gotoCustomer(id: string) {
 
     <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
       <Card class="p-12">
-        <SectionHeader title="今日任务" :description="`共 ${workspace.todayTasks.length} 项待处理`">
+        <SectionHeader :title="taskPanelTitle" :description="taskPanelDescription">
           <template #actions>
             <Button variant="ghost" size="sm" @click="router.push('/tasks')">查看全部</Button>
           </template>
@@ -175,8 +276,35 @@ function gotoCustomer(id: string) {
       </Card>
 
       <Card class="p-12">
-        <SectionHeader title="客户阶段分布" description="按阶段查看客户结构" />
-        <StageProgress :distribution="workspace.stageDistribution" />
+        <SectionHeader :title="sidePanelTitle" :description="sidePanelDescription" />
+        <StageProgress v-if="roleMode === 'owner'" :distribution="workspace.stageDistribution" />
+        <EmptyState v-else-if="sideCustomers.length === 0" title="当前没有提醒客户" />
+        <ul v-else class="space-y-3">
+          <li
+            v-for="c in sideCustomers"
+            :key="c.id"
+            class="cursor-pointer rounded-lg border border-border px-3 py-2.5 transition-all duration-fast hover:bg-muted/40"
+            tabindex="0"
+            role="button"
+            @click="gotoCustomer(c.id)"
+            @keydown.enter="gotoCustomer(c.id)"
+            @keydown.space.prevent="gotoCustomer(c.id)"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-sm font-medium">{{ c.name }}</span>
+              <Pill :tone="statusTone(c.status) as any">{{ c.status }}</Pill>
+            </div>
+            <p class="mt-1 text-xs text-muted-foreground">
+              {{
+                roleMode === "therapist"
+                  ? `复诊/治疗：${formatDate(c.nextTreatmentDate)}`
+                  : c.nextFollowupDate
+                    ? `跟进：${formatDate(c.nextFollowupDate)}`
+                    : c.renewalIntent || c.riskReason || c.issue
+              }}
+            </p>
+          </li>
+        </ul>
       </Card>
     </div>
 

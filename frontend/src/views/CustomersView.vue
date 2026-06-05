@@ -8,7 +8,6 @@ import { useAuthStore } from "@/stores/auth";
 import { stageOptions, statusOptions, statusTone, riskTone, riskLabel, type Stage, type Status } from "@/lib/seeds";
 import { formatDate, today } from "@/composables/useDates";
 import { sanitizePhone } from "@/lib/utils";
-import MetricCard from "@/components/common/MetricCard.vue";
 import Pill from "@/components/common/Pill.vue";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Card from "@/components/ui/Card.vue";
@@ -46,7 +45,9 @@ const localFiltered = computed(() => {
       c.name.toLowerCase().includes(q) ||
       c.phone.toLowerCase().includes(q) ||
       c.tags.some((t) => t.toLowerCase().includes(q)) ||
-      c.issue.toLowerCase().includes(q)
+      c.issue.toLowerCase().includes(q) ||
+      c.goal.toLowerCase().includes(q) ||
+      c.assessment.toLowerCase().includes(q)
     );
   });
 });
@@ -102,6 +103,16 @@ const monthStart = computed(() => today().slice(0, 7));
 const newThisMonth = computed(
   () => workspace.customers.filter((c) => (c.lastVisit || "").startsWith(monthStart.value)).length
 );
+const operationsOptions = computed(() => [
+  { value: "", label: "暂不指定" },
+  ...workspace.users
+    .filter((user) => user.role === "operations" || user.role === "owner")
+    .map((user) => ({ value: user.id, label: user.name })),
+]);
+const therapistOptions = computed(() => [
+  { value: "", label: "暂不指定" },
+  ...workspace.users.filter((user) => user.role === "therapist").map((user) => ({ value: user.id, label: user.name })),
+]);
 
 function previousPage() {
   page.value = Math.max(1, page.value - 1);
@@ -124,6 +135,10 @@ const form = reactive({
   riskLevel: 2,
   issue: "",
   goal: "",
+  nextFollowupDate: "",
+  nextTreatmentDate: "",
+  operationsOwnerId: "",
+  therapistId: "",
   tags: "",
 });
 
@@ -139,6 +154,10 @@ function resetForm() {
     riskLevel: 2,
     issue: "",
     goal: "",
+    nextFollowupDate: "",
+    nextTreatmentDate: "",
+    operationsOwnerId: "",
+    therapistId: "",
     tags: "",
   });
 }
@@ -157,6 +176,8 @@ async function submitNew() {
     .split(/[,，\s]+/)
     .map((t) => t.trim())
     .filter(Boolean);
+  const operationsOwnerId = workspace.userById(form.operationsOwnerId) ? form.operationsOwnerId : "";
+  const therapistId = workspace.userById(form.therapistId) ? form.therapistId : "";
   try {
     await workspace.addCustomer({
       name: form.name.trim(),
@@ -168,12 +189,18 @@ async function submitNew() {
       status: form.status,
       riskLevel: Number(form.riskLevel) || 1,
       issue: form.issue.trim(),
+      assessment: "",
       goal: form.goal.trim(),
+      contraindications: "",
+      nextFollowupDate: form.nextFollowupDate,
+      nextTreatmentDate: form.nextTreatmentDate,
       tags,
-      operationsOwnerId: "",
-      therapistId: "",
+      operationsOwnerId,
+      therapistId,
       packageValue: 0,
       expectedRenewalValue: 0,
+      renewalIntent: "未评估",
+      riskReason: "",
       lastVisit: today(),
       adherence: "中",
       intentScore: 60,
@@ -193,7 +220,23 @@ function gotoDetail(id: string) {
   router.push({ name: "customer-detail", params: { id } });
 }
 
+function userName(id: string) {
+  return workspace.userById(id)?.name || "未指定";
+}
+
+function nextAction(c: (typeof workspace.customers)[number]) {
+  if (c.nextFollowupDate && c.nextTreatmentDate) {
+    return c.nextFollowupDate <= c.nextTreatmentDate
+      ? `跟进 ${formatDate(c.nextFollowupDate)}`
+      : `复诊 ${formatDate(c.nextTreatmentDate)}`;
+  }
+  if (c.nextFollowupDate) return `跟进 ${formatDate(c.nextFollowupDate)}`;
+  if (c.nextTreatmentDate) return `复诊 ${formatDate(c.nextTreatmentDate)}`;
+  return "未安排";
+}
+
 onMounted(() => {
+  if (workspace.sync.backendConnected) void workspace.loadUsersFromBackend({ page: 1, pageSize: 100 });
   if (route.query.action === "new") openNew();
 });
 </script>
@@ -211,12 +254,26 @@ onMounted(() => {
       </Button>
     </div>
 
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <MetricCard label="客户总数" :value="totalCustomers" tone="brand" hint="当前筛选结果" />
-      <MetricCard label="高风险" :value="workspace.highRiskCustomers.length" tone="danger" hint="风险等级 4 及以上" />
-      <MetricCard label="待续费" :value="workspace.renewalCustomers.length" tone="warn" hint="处于续费窗口" />
-      <MetricCard label="本月新增" :value="newThisMonth" tone="ok" hint="按最近访问估算" />
-    </div>
+    <Card class="p-4">
+      <div class="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+        <div>
+          <div class="text-xs text-muted-foreground">当前列表</div>
+          <div class="mt-1 font-medium">{{ totalCustomers }} 位客户</div>
+        </div>
+        <div>
+          <div class="text-xs text-muted-foreground">高风险客户</div>
+          <div class="mt-1 font-medium">{{ workspace.highRiskCustomers.length }} 位需要明确处理动作</div>
+        </div>
+        <div>
+          <div class="text-xs text-muted-foreground">可能续费客户</div>
+          <div class="mt-1 font-medium">{{ workspace.renewalCustomers.length }} 位适合主动沟通</div>
+        </div>
+        <div>
+          <div class="text-xs text-muted-foreground">本月有到访记录</div>
+          <div class="mt-1 font-medium">{{ newThisMonth }} 位</div>
+        </div>
+      </div>
+    </Card>
 
     <Card class="p-4">
       <div class="grid gap-3 md:grid-cols-[1fr_180px_180px]">
@@ -245,7 +302,7 @@ onMounted(() => {
         </EmptyState>
       </div>
       <div v-else class="overflow-x-auto">
-        <table class="w-full min-w-[720px] text-sm">
+        <table class="w-full min-w-[860px] text-sm">
           <caption class="sr-only">
             客户列表，单击行进入详情
           </caption>
@@ -255,8 +312,9 @@ onMounted(() => {
               <th scope="col" class="px-4 py-3.5">阶段</th>
               <th scope="col" class="px-4 py-3.5">状态</th>
               <th scope="col" class="px-4 py-3.5">风险</th>
-              <th scope="col" class="px-4 py-3.5">标签</th>
-              <th scope="col" class="px-4 py-3.5">最近访问</th>
+              <th scope="col" class="px-4 py-3.5">负责人</th>
+              <th scope="col" class="px-4 py-3.5">下一步</th>
+              <th scope="col" class="px-4 py-3.5">最近记录</th>
             </tr>
           </thead>
           <tbody>
@@ -264,7 +322,7 @@ onMounted(() => {
               v-for="(c, index) in displayCustomers"
               :key="c.id"
               :style="{ animationDelay: `${index * 50}ms` }"
-              class="cursor-pointer border-t border-border transition-all duration-normal hover:bg-muted/30 focus-within:bg-muted/50 focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 active:bg-muted/50 active:scale-[0.998] animate-fade-in"
+              class="cursor-pointer border-t border-border outline-none transition-all duration-normal hover:bg-muted/30 focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-[0.998] active:bg-muted/50 animate-fade-in"
               tabindex="0"
               role="link"
               :aria-label="`查看客户 ${c.name} 的档案`"
@@ -288,19 +346,15 @@ onMounted(() => {
                 <Pill :tone="riskTone(c.riskLevel)">{{ riskLabel(c.riskLevel) }}</Pill>
               </td>
               <td class="px-4 py-3.5 align-top">
-                <div class="flex flex-wrap gap-1.5">
-                  <span
-                    v-for="t in c.tags.slice(0, 3)"
-                    :key="t"
-                    class="rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted-foreground/10"
-                    >{{ t }}</span
-                  >
-                  <span v-if="c.tags.length > 3" class="text-[11px] text-muted-foreground self-center"
-                    >+{{ c.tags.length - 3 }}</span
-                  >
+                <div class="space-y-1 text-xs text-muted-foreground">
+                  <div>运营：{{ userName(c.operationsOwnerId) }}</div>
+                  <div>治疗师：{{ userName(c.therapistId) }}</div>
                 </div>
               </td>
-              <td class="px-4 py-3.5 align-top text-xs text-muted-foreground">{{ formatDate(c.lastVisit) }}</td>
+              <td class="px-4 py-3.5 align-top text-xs font-medium text-foreground">{{ nextAction(c) }}</td>
+              <td class="px-4 py-3.5 align-top text-xs text-muted-foreground">
+                {{ c.followups[0]?.summary || c.issue || "未记录" }}
+              </td>
             </tr>
           </tbody>
         </table>
@@ -352,19 +406,6 @@ onMounted(() => {
             <Input v-model="form.source" placeholder="来源渠道" />
           </div>
           <div class="space-y-1.5">
-            <Label>风险等级</Label>
-            <Select
-              v-model="form.riskLevel"
-              :options="[
-                { value: 1, label: '1 · 稳定' },
-                { value: 2, label: '2 · 关注' },
-                { value: 3, label: '3 · 中风险' },
-                { value: 4, label: '4 · 高风险' },
-                { value: 5, label: '5 · 紧急' },
-              ]"
-            />
-          </div>
-          <div class="space-y-1.5">
             <Label>阶段</Label>
             <Select v-model="form.stage" :options="stageOptions.map((s) => ({ value: s, label: s }))" />
           </div>
@@ -372,10 +413,26 @@ onMounted(() => {
             <Label>状态</Label>
             <Select v-model="form.status" :options="statusOptions.map((s) => ({ value: s, label: s }))" />
           </div>
+          <div class="space-y-1.5">
+            <Label>负责运营</Label>
+            <Select v-model="form.operationsOwnerId" :options="operationsOptions" />
+          </div>
+          <div class="space-y-1.5">
+            <Label>负责治疗师</Label>
+            <Select v-model="form.therapistId" :options="therapistOptions" />
+          </div>
+          <div class="space-y-1.5">
+            <Label>下次跟进</Label>
+            <Input v-model="form.nextFollowupDate" type="date" />
+          </div>
+          <div class="space-y-1.5">
+            <Label>下次复诊/治疗</Label>
+            <Input v-model="form.nextTreatmentDate" type="date" />
+          </div>
         </div>
         <div class="space-y-1.5">
-          <Label>主要症状/问题</Label>
-          <Textarea v-model="form.issue" placeholder="描述客户的主要症状或主诉" />
+          <Label>主诉/主要问题</Label>
+          <Textarea v-model="form.issue" placeholder="客户这次主要想解决什么问题" />
         </div>
         <div class="space-y-1.5">
           <Label>康复目标</Label>
