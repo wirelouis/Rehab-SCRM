@@ -1,4 +1,4 @@
-const { requestLog } = require("./logger");
+const { log, requestLog } = require("./logger");
 
 const DEFAULT_ORIGINS = [
   "http://localhost:5173",
@@ -91,7 +91,12 @@ function parseCookies(req) {
     const parts = c.trim().split("=");
     const key = parts[0];
     const value = parts.slice(1).join("=");
-    if (key) cookies[key] = decodeURIComponent(value || "");
+    if (!key) return;
+    try {
+      cookies[key] = decodeURIComponent(value || "");
+    } catch {
+      cookies[key] = "";
+    }
   });
   return cookies;
 }
@@ -157,7 +162,13 @@ function createRouter() {
         } else if (err && (err.code === "invalid_json" || err instanceof SyntaxError)) {
           sendJson(res, 400, { error: "bad_json", message: "请求体不是有效 JSON" }, req);
         } else {
-          sendJson(res, 500, { error: "server_error", message: String(err.message || err) }, req);
+          const detail = String((err && (err.stack || err.message)) || err)
+            .replace(/\s+/g, " ")
+            .slice(0, 1000);
+          log("error", `Unhandled request ${req.method} ${url.pathname}: ${detail}`);
+          const message =
+            process.env.NODE_ENV === "production" ? "服务器内部错误，请查看后端日志。" : String(err.message || err);
+          sendJson(res, 500, { error: "server_error", message }, req);
         }
       }
     }

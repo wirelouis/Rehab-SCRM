@@ -89,9 +89,11 @@ export interface OpsStatus {
   release: {
     ok: boolean;
     present: boolean;
+    status?: string;
     version: string;
     deployedAt: string;
     commit: string;
+    error?: string;
   };
   storage: {
     ok: boolean;
@@ -111,6 +113,35 @@ export interface OpsStatus {
     ok: boolean;
     checks: Record<string, boolean>;
   };
+  dataQuality: {
+    ok: boolean;
+    status: "healthy" | "warning" | "critical" | "not_checked";
+    issueCount: number;
+    checkedAt: string;
+    totals: { users: number | null; customers: number | null; tasks: number | null; activities?: number | null };
+    severityCounts: { critical: number; warning: number; healthy: number; notChecked: number };
+    checks: {
+      id: string;
+      label: string;
+      status: "healthy" | "warning" | "critical" | "not_checked";
+      severity: "info" | "warning" | "critical";
+      count: number;
+      summary: string;
+      recommendation: string;
+      meta?: Record<string, unknown>;
+    }[];
+  };
+  audit: {
+    ok: boolean;
+    present: boolean;
+    hidden?: boolean;
+    total: number;
+    malformedCount?: number;
+    latestAt: string;
+    recentFailureCount: number;
+    byResult: Record<string, number>;
+    topActions: { action: string; count: number }[];
+  };
   recommendations: { severity: "info" | "warning" | "critical"; message: string }[];
 }
 
@@ -118,11 +149,7 @@ export interface AuditEntry {
   timestamp: string;
   userId: string;
   action: string;
-  target: string | null;
-  ip: string;
-  userAgent: string;
   result: string;
-  detail: unknown;
 }
 
 // ─── LEGACY: Full workspace sync ───
@@ -343,6 +370,26 @@ export function getOpsStatus() {
   return request<OpsStatus>("/ops/status");
 }
 
-export function listAudit(params: { page?: number; pageSize?: number } = {}) {
-  return request<PaginatedResponse<AuditEntry>>(`/audit${query({ page: params.page, pageSize: params.pageSize })}`);
+export function listAudit(
+  params: {
+    page?: number;
+    pageSize?: number;
+    action?: string;
+    userId?: string;
+    result?: string;
+    from?: string;
+    to?: string;
+  } = {}
+) {
+  return request<PaginatedResponse<AuditEntry>>(
+    `/audit${query({
+      page: params.page,
+      pageSize: params.pageSize,
+      action: params.action,
+      userId: params.userId,
+      result: params.result,
+      from: params.from,
+      to: params.to,
+    })}`
+  );
 }

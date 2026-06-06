@@ -24,13 +24,13 @@ export const roleMeta: Record<Role, { label: string; tone: string; nav: RouteNam
   operations: {
     label: "运营人员",
     tone: "cyan",
-    nav: ["dashboard", "customers", "tasks", "users", "settings"],
+    nav: ["dashboard", "customers", "tasks", "settings"],
     dashboardTitle: "运营工作台",
   },
   therapist: {
     label: "康复治疗师",
     tone: "violet",
-    nav: ["dashboard", "customers", "tasks", "users", "settings"],
+    nav: ["dashboard", "customers", "tasks", "settings"],
     dashboardTitle: "治疗工作台",
   },
 };

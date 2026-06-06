@@ -94,20 +94,21 @@ jobs:
       - run: npm ci
       - name: Create production-like env
         run: |
-          cat > .env <<'EOF'
+          cat > .env <<EOF
           VITE_API_BASE=/api
           VITE_APP_NAME=Rehab-SCRM
+          VITE_ENABLE_DEMO_LOGIN=false
           APP_BIND_ADDRESS=127.0.0.1
           APP_HOST_PORT=18080
-          APP_UID=1001
-          APP_GID=1001
+          APP_UID=$(id -u)
+          APP_GID=$(id -g)
           ALLOW_DIRECT_PUBLIC_BIND=0
-          PUBLIC_ORIGIN=https://scrm.example.com
+          PUBLIC_ORIGIN=https://scrm.ci.invalid
           NODE_ENV=production
           HOST=0.0.0.0
           PORT=3030
           SESSION_TTL_HOURS=24
-          CORS_ORIGINS=https://scrm.example.com
+          CORS_ORIGINS=https://scrm.ci.invalid
           LOG_LEVEL=info
           LOG_TO_FILE=1
           LOG_RETENTION_DAYS=30
@@ -120,7 +121,8 @@ jobs:
           EOF
       - run: npm run check:prod-env
       - run: npm run prepare:prod
-      - run: docker compose --env-file .env config
+      - run: npm run doctor:prod
+      - run: docker compose --env-file .env config --quiet
       - run: docker compose build
       - name: Initialize temporary admin
         run: |

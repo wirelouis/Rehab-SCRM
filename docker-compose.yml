@@ -33,8 +33,8 @@ services:
       - NODE_ENV=production
       - HOST=0.0.0.0
       - PORT=3030
-      - LOG_LEVEL=info
-      - LOG_TO_FILE=1
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - LOG_TO_FILE=${LOG_TO_FILE:-1}
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
     volumes:
       - ./data/workspace:/app/data

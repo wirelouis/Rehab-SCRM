@@ -10,6 +10,26 @@ import Card from "@/components/ui/Card.vue";
 import Button from "@/components/ui/Button.vue";
 import Input from "@/components/ui/Input.vue";
 import Label from "@/components/ui/Label.vue";
+import Checkbox from "@/components/ui/Checkbox.vue";
+
+const REMEMBER_DEVICE_KEY = "rehab_scrm_remember_device_v1";
+
+function loadRememberPreference() {
+  try {
+    return localStorage.getItem(REMEMBER_DEVICE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function saveRememberPreference(value: boolean) {
+  try {
+    if (value) localStorage.setItem(REMEMBER_DEVICE_KEY, "1");
+    else localStorage.removeItem(REMEMBER_DEVICE_KEY);
+  } catch {
+    /* ignore storage errors */
+  }
+}
 
 const router = useRouter();
 const route = useRoute();
@@ -20,18 +40,21 @@ const ui = useUIStore();
 const form = reactive({
   account: "",
   password: "",
+  rememberDevice: loadRememberPreference(),
   apiBase: workspace.sync.apiBase || "/api",
   workspaceCode: workspace.sync.workspaceCode || "",
 });
 const submitting = ref(false);
 const error = ref("");
+const showConnectionFields = import.meta.env.DEV || import.meta.env.VITE_SHOW_LOGIN_CONNECTION === "true";
 
 async function submit() {
   submitting.value = true;
   error.value = "";
   try {
     workspace.setSyncBase(form.apiBase, form.workspaceCode);
-    const result = await authApi.login(form.account, form.password, form.workspaceCode);
+    saveRememberPreference(form.rememberDevice);
+    const result = await authApi.login(form.account, form.password, form.workspaceCode, form.rememberDevice);
     auth.setSession(result.user);
     await workspace.pullFromBackend();
     const target = (route.query.redirect as string) || "/dashboard";
@@ -39,7 +62,9 @@ async function submit() {
     ui.flash(`欢迎回来，${result.user.name}`, "success");
   } catch (e) {
     if (e instanceof NoBackendError) {
-      error.value = "未配置后端地址。请填写 API Base。";
+      error.value = showConnectionFields
+        ? "未配置后端地址。请填写 API Base。"
+        : "后端服务不可用，请联系管理员检查 /api 反向代理。";
     } else if (e instanceof ApiError) {
       error.value = e.message || "登录失败";
     } else {
@@ -106,7 +131,11 @@ async function submit() {
             autocomplete="current-password"
           />
         </div>
-        <div class="grid grid-cols-2 gap-4">
+        <label class="flex items-center gap-2 text-sm text-muted-foreground">
+          <Checkbox v-model="form.rememberDevice" />
+          <span>记住此设备 30 天</span>
+        </label>
+        <div v-if="showConnectionFields" class="grid grid-cols-2 gap-4">
           <div class="space-y-2">
             <Label for="login-api">API Base</Label>
             <Input id="login-api" v-model="form.apiBase" placeholder="/api 或 http://127.0.0.1:3030" />

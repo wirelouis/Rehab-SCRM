@@ -55,6 +55,15 @@ test("sanitizeWorkspace masks apiKey", () => {
   assert.match(safe.ai.apiKey, /\*+/);
 });
 
+test("sanitizeWorkspace masks malformed encrypted apiKey without throwing", () => {
+  const ws = {
+    users: [],
+    ai: { enabled: true, apiKey: "enc:bad:bad:bad" },
+  };
+  const safe = sanitizeWorkspace(ws);
+  assert.equal(safe.ai.apiKey, "****");
+});
+
 test("sanitizeWorkspace handles missing ai/users gracefully", () => {
   const safe = sanitizeWorkspace({ workspaceCode: "ws" });
   assert.deepEqual(safe.users, []);

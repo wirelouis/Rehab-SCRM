@@ -1,3 +1,5 @@
+const { cloneDefaultRolePermissions } = require("./lib/permissions");
+
 module.exports = function seedWorkspace() {
   return {
     workspaceCode: "",
@@ -16,35 +18,7 @@ module.exports = function seedWorkspace() {
       temperature: 0.4,
       lastCheckedAt: "",
     },
-    permissions: {
-      owner: [
-        "analytics.view",
-        "customers.view_all",
-        "tasks.view_all",
-        "permissions.manage",
-        "users.manage",
-        "ai.manage",
-        "sync.manage",
-        "ops.view",
-        "settings.view",
-      ],
-      operations: [
-        "customer_pool.manage",
-        "tasks.execute",
-        "outreach.manage",
-        "risk.manage",
-        "ai.generate",
-        "settings.view",
-      ],
-      therapist: [
-        "therapy.schedule",
-        "followup.record",
-        "rehab.feedback",
-        "plan.manage",
-        "customer_detail.view",
-        "settings.view",
-      ],
-    },
+    permissions: cloneDefaultRolePermissions(),
     onboarding: {
       permissionsReviewedAt: "",
       permissionsChangedAt: "",

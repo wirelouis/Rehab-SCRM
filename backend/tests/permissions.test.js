@@ -283,6 +283,55 @@ test("operations cannot patch workspace meta without sync.manage", async () => {
   assert.equal(r.status, 403);
 });
 
+test("snapshot listing requires sync.manage but legacy full export and restore remain owner-only", async () => {
+  const ownerToken = await login(TEST_ACCOUNTS.owner.account, TEST_ACCOUNTS.owner.password);
+  const operationsToken = await login(TEST_ACCOUNTS.operations.account, TEST_ACCOUNTS.operations.password);
+
+  const denied = await request("GET", "/workspace/snapshots", { token: operationsToken });
+  assert.equal(denied.status, 403);
+
+  const patch = await request("PATCH", "/workspace/permissions", {
+    token: ownerToken,
+    body: {
+      permissions: {
+        owner: [
+          "analytics.view",
+          "customers.view_all",
+          "tasks.view_all",
+          "permissions.manage",
+          "users.manage",
+          "ai.manage",
+          "sync.manage",
+          "ops.view",
+          "settings.view",
+        ],
+        operations: ["customer_pool.manage", "tasks.execute", "settings.view", "sync.manage"],
+        therapist: ["customer_detail.view", "tasks.execute", "settings.view"],
+      },
+    },
+  });
+  assert.equal(patch.status, 200);
+
+  const allowed = await request("GET", "/workspace/snapshots", { token: operationsToken });
+  assert.equal(allowed.status, 200);
+  assert.ok(Array.isArray(allowed.body.snapshots));
+
+  const legacyExport = await request("GET", "/workspace", { token: operationsToken });
+  assert.equal(legacyExport.status, 403);
+  assert.match(legacyExport.body.message, /仅 owner/);
+
+  const legacySync = await request("POST", "/workspace/sync", {
+    token: operationsToken,
+    body: { workspace: { customers: [], tasks: [], activities: [] } },
+  });
+  assert.equal(legacySync.status, 403);
+  assert.match(legacySync.body.message, /仅 owner/);
+
+  const legacyRestore = await request("POST", "/workspace/restore/missing", { token: operationsToken });
+  assert.equal(legacyRestore.status, 403);
+  assert.match(legacyRestore.body.message, /仅 owner/);
+});
+
 test("operations cannot patch AI config without ai.manage", async () => {
   const token = await login(TEST_ACCOUNTS.operations.account, TEST_ACCOUNTS.operations.password);
   const r = await request("PATCH", "/workspace/ai", {

@@ -34,6 +34,12 @@ test("validateLogin: enforces length cap", () => {
 test("validateLogin: passes valid input", () => {
   assert.equal(validateLogin({ account: "alice", password: "secret" }), null);
   assert.equal(validateLogin({ account: "alice", password: "secret", workspaceCode: "ws-1" }), null);
+  assert.equal(validateLogin({ account: "alice", password: "secret", rememberDevice: true }), null);
+  assert.equal(validateLogin({ account: "alice", password: "secret", rememberDevice: false }), null);
+});
+
+test("validateLogin: rejects invalid remember device value", () => {
+  assert.equal(validateLogin({ account: "alice", password: "secret", rememberDevice: "true" }), "记住此设备格式错误");
 });
 
 // ─── Customer PATCH ───

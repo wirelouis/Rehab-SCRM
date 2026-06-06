@@ -46,13 +46,16 @@ function isStringArray(v, maxItems = 32, maxLen = TEXT_SHORT) {
 // ─── Login ───
 function validateLogin(body) {
   if (!isObject(body)) return "请求体格式错误";
-  const { account, password, workspaceCode } = body;
+  const { account, password, workspaceCode, rememberDevice } = body;
   if (typeof account !== "string" || !account.trim()) return "账号不能为空";
   if (typeof password !== "string" || !password.trim()) return "密码不能为空";
   if (account.length > TEXT_SHORT) return "账号长度超限";
   if (password.length > TEXT_SHORT) return "密码长度超限";
   if (workspaceCode !== undefined && (typeof workspaceCode !== "string" || workspaceCode.length > TEXT_SHORT)) {
     return "门店编码格式错误";
+  }
+  if (rememberDevice !== undefined && typeof rememberDevice !== "boolean") {
+    return "记住此设备格式错误";
   }
   return null;
 }

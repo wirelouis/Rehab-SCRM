@@ -157,6 +157,10 @@ test("init-admin creates first owner in non-interactive mode", () => {
     assert.equal(workspace.users[0].name, "Init Owner");
     assert.equal(workspace.users[0].title, "老板/管理员");
     assert.equal(workspace.users[0].role, "owner");
+    assert.ok(workspace.permissions.owner.includes("ops.view"));
+    assert.ok(workspace.permissions.therapist.includes("tasks.execute"));
+    assert.equal(result.stdout.includes(dataDir), false);
+    assert.match(result.stdout, /数据文件：(?:\[path]|data\/)/);
     assert.deepEqual(workspace.onboarding, {
       permissionsReviewedAt: "",
       permissionsChangedAt: "",
@@ -166,6 +170,54 @@ test("init-admin creates first owner in non-interactive mode", () => {
     assert.notEqual(workspace.users[0].password, "StrongPass123");
     assert.match(workspace.users[0].password, /^\$2[aby]\$/);
     assert.ok(fs.existsSync(path.join(dataDir, "workspace.db")));
+  } finally {
+    cleanupDataDir(dataDir);
+  }
+});
+
+test("init-admin completes defaults when initializing an existing empty workspace", () => {
+  const dataDir = makeDataDir();
+  fs.writeFileSync(
+    path.join(dataDir, "workspace.json"),
+    JSON.stringify({
+      workspaceCode: "clinic-old-empty",
+      meta: { clinicName: "Old Empty Clinic" },
+      permissions: {
+        owner: ["settings.view"],
+        customRole: ["unknown.permission"],
+      },
+      onboarding: { completedAt: "2026-01-01T00:00:00.000Z" },
+      users: [],
+      customers: [{ id: "customer-keep", name: "Keep Customer", stage: "初诊建档", status: "待跟进" }],
+      tasks: [],
+      activities: [],
+    }),
+    "utf-8"
+  );
+
+  const { result } = runInit({
+    dataDir,
+    env: {
+      INIT_ADMIN_NON_INTERACTIVE: "1",
+      WORKSPACE_CODE: "clinic-old-empty",
+      CLINIC_NAME: "Old Empty Clinic",
+      INIT_ADMIN_ACCOUNT: "owner",
+      INIT_ADMIN_PASSWORD: "StrongPass123",
+    },
+  });
+
+  try {
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const workspace = JSON.parse(fs.readFileSync(path.join(dataDir, "workspace.json"), "utf-8"));
+    assert.equal(workspace.customers.length, 1);
+    assert.ok(workspace.permissions.owner.includes("ops.view"));
+    assert.ok(workspace.permissions.owner.includes("users.manage"));
+    assert.ok(workspace.permissions.operations.includes("customer_pool.manage"));
+    assert.ok(workspace.permissions.therapist.includes("tasks.execute"));
+    assert.deepEqual(workspace.permissions.customRole, ["unknown.permission"]);
+    assert.equal(workspace.ai.baseUrl, "https://api.openai.com/v1");
+    assert.equal(workspace.onboarding.completedAt, "2026-01-01T00:00:00.000Z");
+    assert.equal(workspace.onboarding.permissionsReviewedAt, "");
   } finally {
     cleanupDataDir(dataDir);
   }

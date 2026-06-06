@@ -4,6 +4,7 @@
 interface ImportMetaEnv {
   readonly VITE_API_BASE?: string;
   readonly VITE_APP_NAME?: string;
+  readonly VITE_SHOW_LOGIN_CONNECTION?: string;
 }
 
 interface ImportMeta {

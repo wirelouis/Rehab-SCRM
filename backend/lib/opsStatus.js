@@ -2,6 +2,9 @@ const fs = require("fs");
 const path = require("path");
 const { getDb } = require("./db");
 const migrations = require("./migrations");
+const { buildDataQualityStatus } = require("./dataQuality");
+const audit = require("./audit");
+const { maskDiagnosticText, readTailLines } = require("./diagnostics");
 
 const MiB = 1024 * 1024;
 const LOW_DISK_MIB = 2048;
@@ -11,11 +14,12 @@ function dataDir() {
   return process.env.DATA_DIR || path.join(__dirname, "..", "data");
 }
 
-function readJson(file) {
+function readJsonFile(file) {
+  if (!fs.existsSync(file)) return { present: false, value: null, error: "" };
   try {
-    return JSON.parse(fs.readFileSync(file, "utf-8"));
-  } catch {
-    return null;
+    return { present: true, value: JSON.parse(fs.readFileSync(file, "utf-8")), error: "" };
+  } catch (err) {
+    return { present: true, value: null, error: maskPII(err.message).slice(0, 180) };
   }
 }
 
@@ -24,14 +28,17 @@ function safeDateMs(value) {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+function positiveNumber(value, fallback) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 function shortCommit(value) {
-  return value ? String(value).slice(0, 12) : "";
+  return value ? maskPII(String(value)).slice(0, 12) : "";
 }
 
 function maskPII(value) {
-  return String(value || "")
-    .replace(/(\d{3})\d{4}(\d{4})/g, "$1****$2")
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]");
+  return maskDiagnosticText(value);
 }
 
 function severityRank(value) {
@@ -39,7 +46,14 @@ function severityRank(value) {
 }
 
 function addRecommendation(recommendations, severity, message) {
-  recommendations.push({ severity, message });
+  const cleanMessage = maskPII(message).replace(/\s+/g, " ").trim().slice(0, 240);
+  if (!cleanMessage) return;
+  const existing = recommendations.find((item) => item.message === cleanMessage);
+  if (existing) {
+    if (severityRank(severity) > severityRank(existing.severity)) existing.severity = severity;
+    return;
+  }
+  recommendations.push({ severity, message: cleanMessage });
 }
 
 function readiness(recommendations) {
@@ -78,7 +92,7 @@ function databaseStatus(recommendations) {
       ok: quickCheck,
       readable: true,
       quickCheck,
-      quickCheckResult,
+      quickCheckResult: maskPII(quickCheckResult),
       migrations: {
         appliedCount: applied.length,
         lastAppliedAt: applied.at(-1)?.applied_at || "",
@@ -90,17 +104,17 @@ function databaseStatus(recommendations) {
       ok: false,
       readable: false,
       quickCheck: false,
-      quickCheckResult: err.message,
+      quickCheckResult: maskPII(err.message).slice(0, 180),
       migrations: { appliedCount: 0, lastAppliedAt: "" },
     };
   }
 }
 
 function backupStatus(recommendations, nowMs = Date.now()) {
-  const maxAgeHours = Number(process.env.BACKUP_MAX_AGE_HOURS || 48);
+  const maxAgeHours = positiveNumber(process.env.BACKUP_MAX_AGE_HOURS || 48, 48);
   const statusFile = path.join(dataDir(), "backups", ".backup-status.json");
-  const status = readJson(statusFile);
-  if (!status) {
+  const statusJson = readJsonFile(statusFile);
+  if (!statusJson.present) {
     addRecommendation(recommendations, "warning", "尚未发现备份状态，请确认 backup 服务或手动备份已成功运行。");
     return {
       ok: false,
@@ -116,7 +130,24 @@ function backupStatus(recommendations, nowMs = Date.now()) {
       error: "",
     };
   }
+  if (!statusJson.value) {
+    addRecommendation(recommendations, "critical", "备份状态文件不是有效 JSON，无法判断最近备份是否可用。");
+    return {
+      ok: false,
+      status: "invalid",
+      statusFilePresent: true,
+      lastAttemptAt: "",
+      lastSuccessAt: "",
+      lastFailureAt: "",
+      ageHours: null,
+      maxAgeHours,
+      archiveFile: "",
+      sqliteBackupUsed: false,
+      error: statusJson.error,
+    };
+  }
 
+  const status = statusJson.value;
   const successMs = safeDateMs(status.lastSuccessAt);
   const failureMs = safeDateMs(status.lastFailureAt);
   const ageHours = successMs ? (nowMs - successMs) / 3_600_000 : null;
@@ -145,15 +176,29 @@ function backupStatus(recommendations, nowMs = Date.now()) {
 }
 
 function releaseStatus(recommendations) {
-  const release = readJson(path.join(dataDir(), "releases", "current.json"));
-  if (!release) {
+  const releaseJson = readJsonFile(path.join(dataDir(), "releases", "current.json"));
+  if (!releaseJson.present) {
     addRecommendation(recommendations, "info", "尚未发现 release 记录；执行 deploy:prod 后会写入 current.json。");
-    return { ok: false, present: false, version: "", deployedAt: "", commit: "" };
+    return { ok: false, present: false, status: "missing", version: "", deployedAt: "", commit: "" };
   }
+  if (!releaseJson.value) {
+    addRecommendation(recommendations, "warning", "release 记录不是有效 JSON，请检查 data/releases/current.json。");
+    return {
+      ok: false,
+      present: true,
+      status: "invalid",
+      version: "",
+      deployedAt: "",
+      commit: "",
+      error: releaseJson.error,
+    };
+  }
+  const release = releaseJson.value;
   return {
     ok: true,
     present: true,
-    version: release.version || "",
+    status: "healthy",
+    version: maskPII(release.version || "").slice(0, 120),
     deployedAt: release.deployedAt || "",
     commit: shortCommit(release.commit),
   };
@@ -171,7 +216,14 @@ function storageStatus(recommendations) {
     return { ok: status !== "critical", status, freeMiB, totalMiB, usedPct };
   } catch (err) {
     addRecommendation(recommendations, "warning", "无法读取 data 磁盘空间。");
-    return { ok: false, status: "unavailable", freeMiB: null, totalMiB: null, usedPct: null, error: err.message };
+    return {
+      ok: false,
+      status: "unavailable",
+      freeMiB: null,
+      totalMiB: null,
+      usedPct: null,
+      error: maskPII(err.message).slice(0, 180),
+    };
   }
 }
 
@@ -180,49 +232,157 @@ function parseLogTimestamp(line) {
   return match ? match[1].replace(" ", "T") + ".000Z" : "";
 }
 
-function logStatus() {
+function logStatus(recommendations) {
   const logDir = process.env.LOG_DIR || path.join(dataDir(), "logs");
-  if (!fs.existsSync(logDir)) {
-    return { ok: true, logDirPresent: false, errorCount: 0, latestErrorAt: "", recentErrors: [] };
+  try {
+    if (!fs.existsSync(logDir)) {
+      return { ok: true, logDirPresent: false, errorCount: 0, latestErrorAt: "", recentErrors: [] };
+    }
+    const files = fs
+      .readdirSync(logDir)
+      .filter((file) => /^server-\d{4}-\d{2}-\d{2}\.log$/.test(file))
+      .sort()
+      .slice(-3);
+    const errorLines = files.flatMap((file) =>
+      readTailLines(path.join(logDir, file)).filter((line) => /\bERROR\b/i.test(line))
+    );
+    const recentErrors = errorLines.slice(-5).map((line) => ({
+      timestamp: parseLogTimestamp(line),
+      summary: maskPII(line.replace(/^\[[^\]]+]\s*ERROR\s*/i, "")).slice(0, 180),
+    }));
+    if (errorLines.length > 0) {
+      addRecommendation(
+        recommendations,
+        "warning",
+        `最近后端日志尾部发现 ${errorLines.length} 条 ERROR，请查看脱敏摘要并结合服务日志排查。`
+      );
+    }
+    return {
+      ok: errorLines.length === 0,
+      logDirPresent: true,
+      errorCount: errorLines.length,
+      latestErrorAt: recentErrors.at(-1)?.timestamp || "",
+      recentErrors,
+    };
+  } catch (err) {
+    addRecommendation(recommendations, "warning", "无法读取后端错误日志，请检查 data/logs 权限和挂载。");
+    return {
+      ok: false,
+      logDirPresent: fs.existsSync(logDir),
+      errorCount: 0,
+      latestErrorAt: "",
+      recentErrors: [],
+      error: maskPII(err.message).slice(0, 180),
+    };
   }
-  const files = fs
-    .readdirSync(logDir)
-    .filter((file) => /^server-\d{4}-\d{2}-\d{2}\.log$/.test(file))
-    .sort()
-    .slice(-3);
-  const errorLines = files.flatMap((file) =>
-    fs
-      .readFileSync(path.join(logDir, file), "utf-8")
-      .split(/\r?\n/)
-      .filter((line) => /\bERROR\b/i.test(line))
-  );
-  const recentErrors = errorLines.slice(-5).map((line) => ({
-    timestamp: parseLogTimestamp(line),
-    summary: maskPII(line.replace(/^\[[^\]]+]\s*ERROR\s*/i, "")).slice(0, 180),
-  }));
+}
+
+function auditStatus(recommendations) {
+  try {
+    const status = audit.summarize();
+    if (status.malformedCount > 0) {
+      addRecommendation(
+        recommendations,
+        "warning",
+        `审计日志包含 ${status.malformedCount} 行无法解析，请检查写入完整性或备份恢复记录。`
+      );
+    }
+    return status;
+  } catch (err) {
+    addRecommendation(recommendations, "warning", "无法读取审计日志，请检查 data/workspace/audit.log 权限。");
+    return {
+      ok: false,
+      present: false,
+      total: 0,
+      malformedCount: 0,
+      latestAt: "",
+      recentFailureCount: 0,
+      byResult: {},
+      topActions: [],
+      error: maskPII(err.message).slice(0, 180),
+    };
+  }
+}
+
+function hiddenAuditStatus() {
   return {
     ok: true,
-    logDirPresent: true,
-    errorCount: errorLines.length,
-    latestErrorAt: recentErrors.at(-1)?.timestamp || "",
-    recentErrors,
+    present: false,
+    hidden: true,
+    total: 0,
+    malformedCount: 0,
+    latestAt: "",
+    recentFailureCount: 0,
+    byResult: {},
+    topActions: [],
   };
+}
+
+function isPlaceholder(value) {
+  return /your-domain\.com|your-clinic\.com|example\.com|replace-with/i.test(value || "");
+}
+
+function parseOrigin(value) {
+  const raw = String(value || "").trim();
+  if (!raw || isPlaceholder(raw)) return null;
+  try {
+    const url = new URL(raw);
+    if (!["http:", "https:"].includes(url.protocol)) return null;
+    if (url.pathname !== "/" || url.search || url.hash) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function isLocalOrigin(origin) {
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+function splitOrigins(value) {
+  return String(value || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
 function securityStatus(recommendations) {
   const nodeEnvProduction = process.env.NODE_ENV === "production";
   const encryptionKeyValid = /^[0-9a-fA-F]{64}$/.test(process.env.ENCRYPTION_KEY || "");
   const sessionTtlHours = Number(process.env.SESSION_TTL_HOURS || 24);
-  const directBind = (process.env.APP_BIND_ADDRESS || "127.0.0.1").trim() === "0.0.0.0";
+  const rememberSessionTtlDays = Number(process.env.REMEMBER_SESSION_TTL_DAYS || 30);
+  const logLevel = (process.env.LOG_LEVEL || "info").trim().toLowerCase();
+  const logRetentionDays = Number(process.env.LOG_RETENTION_DAYS || 30);
+  const backupMaxAgeHours = Number(process.env.BACKUP_MAX_AGE_HOURS || 48);
+  const appBindAddress = (process.env.APP_BIND_ADDRESS || "127.0.0.1").trim();
+  const appBindAddressValid = appBindAddress === "127.0.0.1" || appBindAddress === "0.0.0.0";
+  const directBind = appBindAddress === "0.0.0.0";
   const directBindAllowed = (process.env.ALLOW_DIRECT_PUBLIC_BIND || "0").trim() === "1";
+  const publicOrigin = parseOrigin(process.env.PUBLIC_ORIGIN);
+  const corsOrigins = splitOrigins(process.env.CORS_ORIGINS);
+  const parsedCorsOrigins = corsOrigins.map(parseOrigin).filter(Boolean);
   const checks = {
     nodeEnvProduction,
     encryptionKeyValid: nodeEnvProduction ? encryptionKeyValid : true,
     sessionTtlValid: Number.isFinite(sessionTtlHours) && sessionTtlHours > 0,
+    rememberSessionTtlDaysValid: Number.isFinite(rememberSessionTtlDays) && rememberSessionTtlDays > 0,
+    appBindAddressValid,
     directPublicBindProtected: !directBind || directBindAllowed,
-    logToFile: process.env.LOG_TO_FILE === "1" || nodeEnvProduction,
-    corsConfigured: Boolean((process.env.CORS_ORIGINS || "").trim()),
+    logToFile: process.env.LOG_TO_FILE === "1",
+    logLevelValid: ["debug", "info", "warn", "error"].includes(logLevel),
+    logRetentionDaysValid: Number.isFinite(logRetentionDays) && logRetentionDays > 0,
+    backupMaxAgeHoursValid: Number.isFinite(backupMaxAgeHours) && backupMaxAgeHours > 0,
     publicOriginConfigured: Boolean((process.env.PUBLIC_ORIGIN || "").trim()),
+    publicOriginValid: Boolean(publicOrigin),
+    publicOriginHttpsOrLocal: !publicOrigin || publicOrigin.startsWith("https://") || isLocalOrigin(publicOrigin),
+    corsConfigured: corsOrigins.length > 0,
+    corsOriginsValid: corsOrigins.length > 0 && parsedCorsOrigins.length === corsOrigins.length,
+    corsIncludesPublicOrigin: !publicOrigin || parsedCorsOrigins.includes(publicOrigin),
   };
   if (!checks.nodeEnvProduction)
     addRecommendation(recommendations, "info", "当前不是 NODE_ENV=production，仅适合调试或测试。");
@@ -230,15 +390,36 @@ function securityStatus(recommendations) {
     addRecommendation(recommendations, "critical", "生产环境 ENCRYPTION_KEY 不符合要求。");
   if (!checks.sessionTtlValid)
     addRecommendation(recommendations, "critical", "SESSION_TTL_HOURS 必须是大于 0 的数字。");
+  if (!checks.rememberSessionTtlDaysValid)
+    addRecommendation(recommendations, "critical", "REMEMBER_SESSION_TTL_DAYS 必须是大于 0 的数字。");
+  if (!checks.appBindAddressValid)
+    addRecommendation(recommendations, "warning", "APP_BIND_ADDRESS 只支持 127.0.0.1 或 0.0.0.0。");
   if (!checks.directPublicBindProtected)
     addRecommendation(recommendations, "warning", "应用正在绑定 0.0.0.0，请确认防火墙和外层反代策略。");
-  if (!checks.corsConfigured) addRecommendation(recommendations, "warning", "CORS_ORIGINS 未配置。");
+  if (!checks.logToFile) addRecommendation(recommendations, "warning", "生产环境 LOG_TO_FILE 必须显式设置为 1。");
+  if (!checks.logLevelValid)
+    addRecommendation(recommendations, "warning", "LOG_LEVEL 必须是 debug、info、warn 或 error。");
+  if (!checks.logRetentionDaysValid)
+    addRecommendation(recommendations, "warning", "LOG_RETENTION_DAYS 必须是大于 0 的数字。");
+  if (!checks.backupMaxAgeHoursValid)
+    addRecommendation(recommendations, "warning", "BACKUP_MAX_AGE_HOURS 必须是大于 0 的数字。");
   if (!checks.publicOriginConfigured) addRecommendation(recommendations, "warning", "PUBLIC_ORIGIN 未配置。");
+  else if (!checks.publicOriginValid)
+    addRecommendation(recommendations, "critical", "PUBLIC_ORIGIN 不是有效 origin 或仍是占位值。");
+  else if (!checks.publicOriginHttpsOrLocal)
+    addRecommendation(recommendations, "warning", "正式生产建议 PUBLIC_ORIGIN 使用 HTTPS。");
+  if (!checks.corsConfigured) addRecommendation(recommendations, "warning", "CORS_ORIGINS 未配置。");
+  else if (!checks.corsOriginsValid)
+    addRecommendation(recommendations, "critical", "CORS_ORIGINS 包含无效 origin 或占位值。");
+  else if (!checks.corsIncludesPublicOrigin)
+    addRecommendation(recommendations, "critical", "CORS_ORIGINS 必须包含 PUBLIC_ORIGIN。");
   return { ok: Object.values(checks).every(Boolean), checks };
 }
 
-function buildOpsStatus() {
+function buildOpsStatus(options = {}) {
+  const includeAudit = options.includeAudit !== false;
   const recommendations = [];
+  let dataQuality;
   const payload = {
     ok: false,
     checkedAt: new Date().toISOString(),
@@ -248,23 +429,56 @@ function buildOpsStatus() {
     release: null,
     storage: null,
     logs: null,
+    audit: null,
     security: null,
+    dataQuality: null,
     recommendations,
   };
   payload.database = databaseStatus(recommendations);
   payload.backup = backupStatus(recommendations);
   payload.release = releaseStatus(recommendations);
   payload.storage = storageStatus(recommendations);
-  payload.logs = logStatus();
+  payload.logs = logStatus(recommendations);
+  payload.audit = includeAudit ? auditStatus(recommendations) : hiddenAuditStatus();
   payload.security = securityStatus(recommendations);
+  try {
+    dataQuality = buildDataQualityStatus(getDb(), {
+      dataDir: dataDir(),
+      logDir: process.env.LOG_DIR || path.join(dataDir(), "logs"),
+      auditFile: path.join(dataDir(), "audit.log"),
+    });
+  } catch (err) {
+    dataQuality = buildDataQualityStatus(null);
+    dataQuality.checks[0].summary = `数据质量检查失败：${maskPII(err.message).slice(0, 180)}`;
+  }
+  payload.dataQuality = dataQuality;
+  for (const check of dataQuality.checks || []) {
+    if (check.status === "healthy") continue;
+    addRecommendation(recommendations, check.severity || "warning", check.recommendation || check.summary);
+  }
   payload.recommendations.sort((left, right) => severityRank(right.severity) - severityRank(left.severity));
-  payload.ok = [payload.readiness, payload.database, payload.backup, payload.storage, payload.security].every(
-    (section) => section.ok
-  );
+  const releaseForOverall = payload.release?.status === "missing" ? null : payload.release;
+  payload.ok = [
+    payload.readiness,
+    payload.database,
+    payload.backup,
+    releaseForOverall,
+    payload.storage,
+    payload.logs,
+    includeAudit ? payload.audit : null,
+    payload.security,
+    payload.dataQuality,
+  ].every((section) => !section || section.ok);
   return payload;
 }
 
 module.exports = {
   buildOpsStatus,
   maskPII,
+  backupStatus,
+  releaseStatus,
+  logStatus,
+  auditStatus,
+  hiddenAuditStatus,
+  securityStatus,
 };

@@ -1,8 +1,15 @@
 const bcrypt = require("bcryptjs");
 const crypto = require("crypto");
 
-const SESSION_TTL = Number(process.env.SESSION_TTL_HOURS || 24) * 3600 * 1000;
+function positiveNumber(value, fallback) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const SESSION_TTL = positiveNumber(process.env.SESSION_TTL_HOURS || 24, 24) * 3600 * 1000;
 const SESSION_TTL_SECONDS = Math.floor(SESSION_TTL / 1000);
+const REMEMBER_SESSION_TTL = positiveNumber(process.env.REMEMBER_SESSION_TTL_DAYS || 30, 30) * 24 * 3600 * 1000;
+const REMEMBER_SESSION_TTL_SECONDS = Math.floor(REMEMBER_SESSION_TTL / 1000);
 const RATE_WINDOW = 5 * 60 * 1000;
 const RATE_MAX = process.env.NODE_ENV === "test" ? 1000 : 10;
 
@@ -56,10 +63,18 @@ function startCleanup() {
   cleanupTimer.unref();
 }
 
-function createSession(userId, workspaceCode) {
+function sessionTtlMs(options = {}) {
+  return options.rememberDevice ? REMEMBER_SESSION_TTL : SESSION_TTL;
+}
+
+function sessionMaxAgeSeconds(options = {}) {
+  return Math.floor(sessionTtlMs(options) / 1000);
+}
+
+function createSession(userId, workspaceCode, options = {}) {
   const token = crypto.randomBytes(24).toString("hex");
   const createdAt = new Date().toISOString();
-  const expiresAt = Date.now() + SESSION_TTL;
+  const expiresAt = Date.now() + sessionTtlMs(options);
 
   if (checkDbAvailable()) {
     try {
@@ -208,6 +223,8 @@ async function ensureHashedPasswords(users) {
 
 module.exports = {
   SESSION_TTL_SECONDS,
+  REMEMBER_SESSION_TTL_SECONDS,
+  sessionMaxAgeSeconds,
   createSession,
   getSession,
   deleteSession,

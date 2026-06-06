@@ -97,12 +97,27 @@ function requireAuth(ctx) {
   return session;
 }
 
+function recordAuditSafe(entry) {
+  try {
+    audit.record(entry);
+  } catch (err) {
+    log("warn", `Unable to write audit event: ${err.message}`);
+  }
+}
+
 // 获取 workspace permissions 配置
 function getPermissions() {
   const { getDb } = require("./lib/db");
   const db = getDb();
   const row = db.prepare("SELECT value FROM workspace_meta WHERE key = 'permissions'").get();
-  return row && row.value ? JSON.parse(row.value) : {};
+  if (!row || !row.value) return {};
+  try {
+    const permissions = JSON.parse(row.value);
+    return permissions && typeof permissions === "object" && !Array.isArray(permissions) ? permissions : {};
+  } catch (err) {
+    log("warn", `Permissions matrix JSON is invalid; treating as empty permissions: ${err.message}`);
+    return {};
+  }
 }
 
 // 获取 workspaceCode
@@ -188,6 +203,19 @@ function requirePermission(ctx, session, permId) {
   const allowed = (permissions[user.role] || []).includes(permId);
   if (!allowed) {
     sendJson(ctx.res, 403, { error: "forbidden", message: `缺少权限：${permId}` }, ctx.req);
+    return false;
+  }
+  return true;
+}
+
+function requireOwner(ctx, session, message = "仅 owner 可用") {
+  const user = userRepo.findById(session.userId);
+  if (!user) {
+    sendJson(ctx.res, 401, { error: "unauthorized", message: "用户不存在" }, ctx.req);
+    return false;
+  }
+  if (user.role !== "owner") {
+    sendJson(ctx.res, 403, { error: "forbidden", message }, ctx.req);
     return false;
   }
   return true;
@@ -643,23 +671,60 @@ router.add("POST", "/auth/login", async (ctx) => {
   if (err) return sendJson(ctx.res, 400, { error: "bad_request", message: err }, ctx.req);
 
   if (!auth.checkRateLimit(ctx.ip)) {
+    recordAuditSafe({
+      userId: "anonymous",
+      action: "login.fail",
+      ip: ctx.ip,
+      userAgent: ctx.req.headers["user-agent"],
+      result: "fail",
+      detail: "rate_limited",
+    });
     return sendJson(ctx.res, 429, { error: "rate_limited", message: "登录尝试过于频繁，请稍后再试" }, ctx.req);
   }
 
   const workspaceCode = getWorkspaceCode();
   if (body.workspaceCode && body.workspaceCode !== workspaceCode) {
+    recordAuditSafe({
+      userId: "anonymous",
+      action: "login.fail",
+      ip: ctx.ip,
+      userAgent: ctx.req.headers["user-agent"],
+      result: "fail",
+      detail: "workspace_not_found",
+    });
     return sendJson(ctx.res, 404, { error: "workspace_not_found", message: "门店编码不匹配" }, ctx.req);
   }
 
   const user = userRepo.findByAccount(body.account);
-  if (!user) return sendJson(ctx.res, 401, { error: "invalid_credentials", message: "账号或密码错误" }, ctx.req);
+  if (!user) {
+    recordAuditSafe({
+      userId: "anonymous",
+      action: "login.fail",
+      ip: ctx.ip,
+      userAgent: ctx.req.headers["user-agent"],
+      result: "fail",
+      detail: "invalid_credentials",
+    });
+    return sendJson(ctx.res, 401, { error: "invalid_credentials", message: "账号或密码错误" }, ctx.req);
+  }
 
   const valid = await auth.verifyPassword(body.password, user.password);
-  if (!valid) return sendJson(ctx.res, 401, { error: "invalid_credentials", message: "账号或密码错误" }, ctx.req);
+  if (!valid) {
+    recordAuditSafe({
+      userId: "anonymous",
+      action: "login.fail",
+      ip: ctx.ip,
+      userAgent: ctx.req.headers["user-agent"],
+      result: "fail",
+      detail: "invalid_credentials",
+    });
+    return sendJson(ctx.res, 401, { error: "invalid_credentials", message: "账号或密码错误" }, ctx.req);
+  }
 
-  const token = auth.createSession(user.id, workspaceCode);
+  const rememberDevice = body.rememberDevice === true;
+  const token = auth.createSession(user.id, workspaceCode, { rememberDevice });
 
-  ctx.res.setHeader("Set-Cookie", authCookie(token, ctx.req));
+  ctx.res.setHeader("Set-Cookie", authCookie(token, ctx.req, auth.sessionMaxAgeSeconds({ rememberDevice })));
 
   audit.record({
     userId: user.id,
@@ -708,7 +773,7 @@ router.add("POST", "/auth/verify-password", async (ctx) => {
 router.add("GET", "/workspace", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
-  if (!requirePermission(ctx, session, "sync.manage")) return;
+  if (!requireOwner(ctx, session, "旧版全量工作区导出仅 owner 可用。请使用细粒度接口完成日常操作。")) return;
   const ws = refreshWorkspaceMirror();
   ctx.res.setHeader("X-Deprecated", "true");
   ctx.res.setHeader("X-Deprecated-Message", "Use granular APIs: GET /customers, GET /tasks, etc.");
@@ -761,19 +826,15 @@ router.add("POST", "/workspace/sync", async (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
 
-  // LEGACY: workspace/sync is deprecated, admin-only
-  const currentUser = userRepo.findById(session.userId);
-  if (!currentUser || currentUser.role !== "owner") {
-    return sendJson(
-      ctx.res,
-      403,
-      {
-        error: "forbidden",
-        message: "workspace/sync 已废弃，仅 owner 可用。请使用细粒度接口：POST /customers, POST /tasks 等",
-      },
-      ctx.req
-    );
-  }
+  // LEGACY: workspace/sync can overwrite the full workspace, so keep it owner-only.
+  if (
+    !requireOwner(
+      ctx,
+      session,
+      "workspace/sync 已废弃，仅 owner 可用。请使用细粒度接口：POST /customers, POST /tasks 等"
+    )
+  )
+    return;
 
   if (!requirePermission(ctx, session, "sync.manage")) return;
   const body = await readJson(ctx.req);
@@ -851,13 +912,14 @@ router.add("POST", "/workspace/sync", async (ctx) => {
 router.add("GET", "/workspace/snapshots", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
+  if (!requirePermission(ctx, session, "sync.manage")) return;
   sendJson(ctx.res, 200, { snapshots: store.listSnapshots() }, ctx.req);
 });
 
 router.add("POST", "/workspace/restore/:id", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
-  if (!requirePermission(ctx, session, "sync.manage")) return;
+  if (!requireOwner(ctx, session, "旧版快照恢复会覆盖工作区，仅 owner 可用。")) return;
   const data = store.restoreSnapshot(ctx.params.id);
   if (!data) return sendJson(ctx.res, 404, { error: "not_found", message: "快照不存在" }, ctx.req);
   const restoredWorkspace = refreshWorkspaceMirror();
@@ -1348,14 +1410,28 @@ router.add("GET", "/ops/status", (ctx) => {
   if (!session) return;
   if (!requirePermission(ctx, session, "ops.view")) return;
 
-  const payload = opsStatus.buildOpsStatus();
-  audit.record({
-    userId: session.userId,
-    action: "ops.status.read",
-    ip: ctx.ip,
-    userAgent: ctx.req.headers["user-agent"],
-    result: payload.ok ? "success" : "warning",
-  });
+  const user = userRepo.findById(session.userId);
+  const includeAudit = user?.role === "owner";
+  const payload = opsStatus.buildOpsStatus({ includeAudit });
+  try {
+    audit.record({
+      userId: session.userId,
+      action: "ops.status.read",
+      ip: ctx.ip,
+      userAgent: ctx.req.headers["user-agent"],
+      result: payload.ok ? "success" : "warning",
+    });
+  } catch (err) {
+    log("warn", `Unable to write ops status audit event: ${err.message}`);
+    payload.ok = false;
+    payload.recommendations.unshift({
+      severity: "warning",
+      message: "无法写入运维状态审计记录，请检查 data/workspace/audit.log 权限。",
+    });
+    if (includeAudit && payload.audit) {
+      payload.audit = { ...payload.audit, ok: false };
+    }
+  }
   sendJson(ctx.res, 200, payload, ctx.req);
 });
 
@@ -1708,7 +1784,25 @@ router.add("GET", "/audit", (ctx) => {
     return sendJson(ctx.res, 403, { error: "forbidden", message: "仅门店老板可查看审计日志" }, ctx.req);
   }
   const q = ctx.url.searchParams;
-  sendJson(ctx.res, 200, audit.paginate(q.get("page"), q.get("pageSize")), ctx.req);
+  try {
+    sendJson(
+      ctx.res,
+      200,
+      audit.paginate(q.get("page"), q.get("pageSize"), {
+        action: q.get("action") || "",
+        userId: q.get("userId") || "",
+        result: q.get("result") || "",
+        from: q.get("from") || "",
+        to: q.get("to") || "",
+      }),
+      ctx.req
+    );
+  } catch (err) {
+    if (err && err.code === "bad_audit_query") {
+      return sendJson(ctx.res, 400, { error: "bad_request", message: err.message }, ctx.req);
+    }
+    throw err;
+  }
 });
 
 // ─── Startup ───

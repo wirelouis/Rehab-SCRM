@@ -3,7 +3,7 @@
 const fs = require("fs");
 const path = require("path");
 const { spawnSync } = require("child_process");
-const Database = require("better-sqlite3");
+const { maskDiagnosticText } = require("../lib/diagnostics");
 
 const backendRoot = path.resolve(__dirname, "..");
 const repoRoot = path.resolve(backendRoot, "..");
@@ -23,6 +23,12 @@ function fail(message) {
   throw new Error(message);
 }
 
+function displayPath(file) {
+  const relative = path.relative(repoRoot, file);
+  if (relative && !relative.startsWith("..") && !path.isAbsolute(relative)) return relative.replace(/\\/g, "/");
+  return maskDiagnosticText(file);
+}
+
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
 }
@@ -33,6 +39,19 @@ function hasEntries(dir) {
   } catch {
     return false;
   }
+}
+
+function hasContentFiles(dir) {
+  try {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory() && hasContentFiles(fullPath)) return true;
+      if (entry.isFile()) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 function copyDirectory(source, target, shouldSkip = () => false) {
@@ -50,8 +69,22 @@ function copyDirectory(source, target, shouldSkip = () => false) {
   }
 }
 
+function loadBetterSqlite() {
+  try {
+    return require("better-sqlite3");
+  } catch {
+    return null;
+  }
+}
+
 async function backupSqlite(sourceDb, targetDb) {
   if (!fs.existsSync(sourceDb)) return false;
+  const Database = loadBetterSqlite();
+  if (!Database) {
+    fail(
+      "better-sqlite3 is required to create a consistent SQLite backup. Run backup inside Docker or install backend dependencies."
+    );
+  }
   const db = new Database(sourceDb, { readonly: true, fileMustExist: true });
   try {
     await db.backup(targetDb);
@@ -95,10 +128,22 @@ function writeStatus(patch) {
   fs.writeFileSync(statusFile, JSON.stringify(next, null, 2) + "\n");
 }
 
+function writeStatusBestEffort(patch) {
+  try {
+    writeStatus(patch);
+  } catch (err) {
+    console.error(`Backup status update failed: ${maskDiagnosticText(err.message).slice(0, 180)}`);
+  }
+}
+
 async function main() {
   ensureDir(outputDir);
   ensureDir(stageDir);
   writeStatus({ lastAttemptAt: new Date().toISOString() });
+
+  if (!Number.isFinite(retentionDays) || retentionDays <= 0) {
+    fail("BACKUP_RETENTION_DAYS must be a positive number.");
+  }
 
   const stagedWorkspace = path.join(stageDir, "workspace");
   const stagedSnapshots = path.join(stageDir, "snapshots");
@@ -111,11 +156,11 @@ async function main() {
   copyDirectory(snapshotsDir, stagedSnapshots);
 
   const items = [];
-  if (hasEntries(stagedWorkspace)) items.push("workspace");
-  if (hasEntries(stagedSnapshots)) items.push("snapshots");
-  if (items.length === 0) {
-    fail("No data files found. Initialize the production service before creating a backup.");
+  if (!hasContentFiles(stagedWorkspace)) {
+    fail("No workspace data files found. Initialize the production service before creating a backup.");
   }
+  items.push("workspace");
+  if (hasEntries(stagedSnapshots)) items.push("snapshots");
 
   createArchive(items);
   pruneOldBackups();
@@ -130,20 +175,25 @@ async function main() {
   });
 
   console.log("Backup completed.");
-  console.log(`File: ${archive}`);
+  console.log(`File: ${displayPath(archive)}`);
   console.log(`Includes: ${items.map((item) => `data/${item}`).join(", ")}`);
   if (sqliteBackedUp) console.log("SQLite database was copied with the native backup API.");
 }
 
-main()
-  .catch((err) => {
-    writeStatus({
-      lastFailureAt: new Date().toISOString(),
-      error: err.message,
+if (require.main === module) {
+  main()
+    .catch((err) => {
+      const error = maskDiagnosticText(err.message).slice(0, 180);
+      writeStatusBestEffort({
+        lastFailureAt: new Date().toISOString(),
+        error,
+      });
+      console.error(`Backup failed: ${error}`);
+      process.exitCode = 1;
+    })
+    .finally(() => {
+      fs.rmSync(stageDir, { recursive: true, force: true });
     });
-    console.error(`Backup failed: ${err.message}`);
-    process.exitCode = 1;
-  })
-  .finally(() => {
-    fs.rmSync(stageDir, { recursive: true, force: true });
-  });
+}
+
+module.exports = { hasContentFiles };

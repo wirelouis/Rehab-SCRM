@@ -47,6 +47,13 @@ test("auth: createSession + getSession + deleteSession", () => {
   assert.equal(auth.getSession(token), null);
 });
 
+test("auth: session max age uses short sessions by default and long sessions when remembering device", () => {
+  assert.equal(auth.sessionMaxAgeSeconds(), auth.SESSION_TTL_SECONDS);
+  assert.equal(auth.sessionMaxAgeSeconds({ rememberDevice: false }), auth.SESSION_TTL_SECONDS);
+  assert.equal(auth.sessionMaxAgeSeconds({ rememberDevice: true }), auth.REMEMBER_SESSION_TTL_SECONDS);
+  assert.ok(auth.REMEMBER_SESSION_TTL_SECONDS > auth.SESSION_TTL_SECONDS);
+});
+
 test("auth: getSession returns null for unknown token", () => {
   assert.equal(auth.getSession("nope"), null);
 });

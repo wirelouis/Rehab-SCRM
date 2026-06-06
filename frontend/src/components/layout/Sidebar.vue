@@ -40,11 +40,25 @@ const allItems: Record<RouteName, { name: RouteName; label: string; icon: any; t
   users: { name: "users", label: "用户管理", icon: UserCog, to: "/users" },
   settings: { name: "settings", label: "系统设置", icon: Settings, to: "/settings" },
 };
+const navigationOrder: RouteName[] = ["dashboard", "analytics", "customers", "tasks", "users", "settings"];
+const routePermissions: Partial<Record<RouteName, string[]>> = {
+  analytics: ["analytics.view"],
+  customers: ["customers.view_all", "customer_pool.manage", "customer_detail.view"],
+  tasks: ["tasks.view_all", "tasks.execute"],
+  users: ["users.manage"],
+  settings: ["settings.view", "ops.view", "sync.manage"],
+};
+
+function canSeeRoute(name: RouteName) {
+  const role = auth.role;
+  if (!role || name === "detail") return false;
+  if (role === "owner" || name === "dashboard") return true;
+  const required = routePermissions[name] || [];
+  return required.length === 0 || required.some((permission) => workspace.roleHasPermission(role, permission));
+}
 
 const navItems = computed(() => {
-  const role = auth.role;
-  if (!role) return [];
-  return roleMeta[role].nav.filter((name) => name !== "detail").map((name) => allItems[name]);
+  return navigationOrder.filter(canSeeRoute).map((name) => allItems[name]);
 });
 
 const currentName = computed(() => String(route.name || ""));

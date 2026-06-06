@@ -43,19 +43,25 @@ export const router = createRouter({
         {
           path: "customers",
           name: "customers",
-          meta: { title: "客户管理" },
+          meta: {
+            title: "客户管理",
+            permissionAny: ["customers.view_all", "customer_pool.manage", "customer_detail.view"],
+          },
           component: () => import("@/views/CustomersView.vue"),
         },
         {
           path: "customers/:id",
           name: "customer-detail",
-          meta: { title: "客户档案" },
+          meta: {
+            title: "客户档案",
+            permissionAny: ["customers.view_all", "customer_pool.manage", "customer_detail.view"],
+          },
           component: () => import("@/views/CustomerDetailView.vue"),
         },
         {
           path: "tasks",
           name: "tasks",
-          meta: { title: "任务中心" },
+          meta: { title: "任务中心", permissionAny: ["tasks.view_all", "tasks.execute"] },
           component: () => import("@/views/TasksView.vue"),
         },
         {
@@ -67,13 +73,13 @@ export const router = createRouter({
         {
           path: "users",
           name: "users",
-          meta: { title: "用户管理", role: "owner" },
+          meta: { title: "用户管理", permission: "users.manage" },
           component: () => import("@/views/UsersView.vue"),
         },
         {
           path: "settings",
           name: "settings",
-          meta: { title: "系统设置", permissionAny: ["settings.view", "ops.view"] },
+          meta: { title: "系统设置", permissionAny: ["settings.view", "ops.view", "sync.manage"] },
           component: () => import("@/views/SettingsView.vue"),
         },
       ],

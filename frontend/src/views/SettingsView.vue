@@ -14,6 +14,9 @@ import {
   HardDrive,
   ShieldCheck,
   Activity,
+  Copy,
+  Search,
+  X,
 } from "lucide-vue-next";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useUIStore } from "@/stores/ui";
@@ -22,10 +25,13 @@ import { permissionCatalog, roleDescriptions, roleMeta, type Role } from "@/lib/
 import { formatDateTime, today } from "@/composables/useDates";
 import { testConnection } from "@/api/ai";
 import { getOpsStatus, listAudit, type AuditEntry, type OpsStatus } from "@/api/workspace";
+import { buildDiagnosticSummary, opsStatusText as statusText } from "@/lib/opsDiagnostics";
+import { buildSettingsAccess } from "@/lib/settingsAccess";
 import Card from "@/components/ui/Card.vue";
 import Button from "@/components/ui/Button.vue";
 import Input from "@/components/ui/Input.vue";
 import Label from "@/components/ui/Label.vue";
+import Select from "@/components/ui/Select.vue";
 import Switch from "@/components/ui/Switch.vue";
 import Checkbox from "@/components/ui/Checkbox.vue";
 import Pill from "@/components/common/Pill.vue";
@@ -34,8 +40,26 @@ import { cn } from "@/lib/utils";
 const workspace = useWorkspaceStore();
 const ui = useUIStore();
 const route = useRoute();
-const { can, canManagePermissions, canManageAi, canManageSync, isOwner } = usePermissions();
-const canViewOps = computed(() => isOwner.value || can("ops.view"));
+const { can, canManagePermissions, canManageAi, isOwner } = usePermissions();
+const settingsAccess = computed(() =>
+  buildSettingsAccess({
+    isOwner: isOwner.value,
+    hasSettingsView: can("settings.view"),
+    hasOpsView: can("ops.view"),
+    hasSyncManage: can("sync.manage"),
+  })
+);
+const canViewOps = computed(() => settingsAccess.value.canViewOps);
+const canViewSettings = computed(() => settingsAccess.value.canViewSettings);
+const canManageSync = computed(() => settingsAccess.value.canManageSync);
+const canViewBackupControls = computed(() => settingsAccess.value.canViewBackupControls);
+const canViewAudit = computed(() => settingsAccess.value.canViewAudit);
+const canViewDangerZone = computed(() => settingsAccess.value.canViewDangerZone);
+const settingsSubtitle = computed(() => {
+  if (!canViewSettings.value && canManageSync.value) return "门店信息";
+  if (!canViewSettings.value) return "部署与运维状态";
+  return canViewBackupControls.value ? "角色权限、AI 接入、门店备份与数据管理" : "角色权限、AI 接入与门店信息";
+});
 
 // --- 权限编辑器
 const selectedRole = ref<Role>("owner");
@@ -180,10 +204,29 @@ const opsStatus = ref<OpsStatus | null>(null);
 const opsLoading = ref(false);
 const opsError = ref("");
 const recentAudit = ref<AuditEntry[]>([]);
+const diagnosticCopying = ref(false);
+const auditLoading = ref(false);
+const auditError = ref("");
+const auditTotal = ref(0);
+const auditPageSize = ref("5");
+const auditFilters = ref({ action: "", userId: "", result: "", from: "", to: "" });
+const auditPageSizeOptions = [
+  { value: "5", label: "5 条" },
+  { value: "10", label: "10 条" },
+  { value: "20", label: "20 条" },
+];
+const auditResultOptions = [
+  { value: "", label: "全部结果" },
+  { value: "success", label: "成功" },
+  { value: "warning", label: "警告" },
+  { value: "fail", label: "失败" },
+];
 
 function opsTone(ok?: boolean, status?: string): "danger" | "warn" | "ok" | "slate" {
-  if (status === "critical" || ok === false) return "danger";
-  if (status === "warning" || status === "stale" || status === "missing") return "warn";
+  if (status === "critical") return "danger";
+  if (status === "warning" || status === "stale" || status === "missing" || status === "not_checked") return "warn";
+  if (status === "healthy") return "ok";
+  if (ok === false) return "danger";
   if (ok) return "ok";
   return "slate";
 }
@@ -200,23 +243,79 @@ function formatMiB(value: number | null | undefined) {
   return `${value} MiB`;
 }
 
+async function copyText(text: string) {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  document.execCommand("copy");
+  document.body.removeChild(textarea);
+}
+
+async function copyDiagnosticSummary() {
+  if (!opsStatus.value) return;
+  diagnosticCopying.value = true;
+  try {
+    await copyText(buildDiagnosticSummary(opsStatus.value, { includeAudit: canViewAudit.value }));
+    ui.flash("诊断摘要已复制", "success");
+  } catch {
+    ui.flash("复制诊断摘要失败", "danger");
+  } finally {
+    diagnosticCopying.value = false;
+  }
+}
+
 async function refreshOpsStatus() {
   if (!canViewOps.value) return;
   opsLoading.value = true;
   opsError.value = "";
   try {
     opsStatus.value = await getOpsStatus();
-    if (isOwner.value) {
-      const audit = await listAudit({ page: 1, pageSize: 5 });
-      recentAudit.value = audit.items;
-    } else {
-      recentAudit.value = [];
-    }
   } catch (err) {
     opsError.value = err instanceof Error ? err.message : "运维状态加载失败";
   } finally {
     opsLoading.value = false;
   }
+  if (canViewAudit.value) await refreshAuditEntries();
+  else recentAudit.value = [];
+}
+
+async function refreshAuditEntries() {
+  if (!canViewAudit.value) return;
+  auditLoading.value = true;
+  auditError.value = "";
+  try {
+    const audit = await listAudit({
+      page: 1,
+      pageSize: Number(auditPageSize.value) || 5,
+      action: auditFilters.value.action,
+      userId: auditFilters.value.userId,
+      result: auditFilters.value.result,
+      from: auditFilters.value.from,
+      to: auditFilters.value.to,
+    });
+    recentAudit.value = audit.items;
+    auditTotal.value = audit.total;
+  } catch (err) {
+    auditError.value = err instanceof Error ? err.message : "审计记录加载失败";
+    recentAudit.value = [];
+    auditTotal.value = 0;
+  } finally {
+    auditLoading.value = false;
+  }
+}
+
+function clearAuditFilters() {
+  auditFilters.value = { action: "", userId: "", result: "", from: "", to: "" };
+  auditPageSize.value = "5";
+  refreshAuditEntries();
 }
 
 onMounted(refreshOpsStatus);
@@ -260,11 +359,11 @@ function resetData() {
   <div class="space-y-6">
     <div>
       <h1 class="text-2xl font-light tracking-tight">系统设置</h1>
-      <p class="mt-1 text-xs text-muted-foreground">角色权限、AI 接入、门店备份与数据管理</p>
+      <p class="mt-1 text-xs text-muted-foreground">{{ settingsSubtitle }}</p>
     </div>
 
     <!-- 角色权限 -->
-    <Card id="settings-permissions" class="scroll-mt-24 p-6">
+    <Card v-if="canViewSettings" id="settings-permissions" class="scroll-mt-24 p-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 class="text-base font-medium">角色权限</h3>
@@ -376,7 +475,7 @@ function resetData() {
     </Card>
 
     <!-- AI 接入 -->
-    <Card id="settings-ai" class="scroll-mt-24 p-6">
+    <Card v-if="canViewSettings" id="settings-ai" class="scroll-mt-24 p-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 class="text-base font-medium">AI 接入</h3>
@@ -431,8 +530,10 @@ function resetData() {
     <Card v-if="canManageSync" id="settings-meta" class="scroll-mt-24 p-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 class="text-base font-medium">门店与备份</h3>
-          <p class="mt-1 text-xs text-muted-foreground">门店基础信息与备份连接配置</p>
+          <h3 class="text-base font-medium">{{ canViewBackupControls ? "门店与备份" : "门店信息" }}</h3>
+          <p class="mt-1 text-xs text-muted-foreground">
+            {{ canViewBackupControls ? "门店基础信息与备份连接配置" : "门店基础信息" }}
+          </p>
         </div>
         <Pill :tone="workspace.sync.backendConnected ? 'ok' : 'slate'">
           {{ workspace.sync.backendConnected ? "备份服务已连接" : "备份服务未连接" }}
@@ -447,16 +548,16 @@ function resetData() {
           <Label>门店分支</Label>
           <Input v-model="workspace.data.meta.branchName" />
         </div>
-        <div class="space-y-1.5">
+        <div v-if="canViewBackupControls" class="space-y-1.5">
           <Label>备份服务地址</Label>
           <Input v-model="workspace.data.sync.apiBase" placeholder="http://127.0.0.1:3030" />
         </div>
-        <div class="space-y-1.5">
+        <div v-if="canViewBackupControls" class="space-y-1.5">
           <Label>工作区编码</Label>
           <Input v-model="workspace.data.sync.workspaceCode" />
         </div>
       </div>
-      <div class="mt-4 grid grid-cols-3 gap-3 text-xs">
+      <div v-if="canViewBackupControls" class="mt-4 grid grid-cols-3 gap-3 text-xs">
         <div class="rounded-lg bg-muted/40 px-3 py-2">
           <div class="text-muted-foreground">备份连接</div>
           <div class="mt-0.5 font-medium">{{ workspace.sync.backendConnected ? "已连接" : "未连接" }}</div>
@@ -474,10 +575,22 @@ function resetData() {
         <Button variant="outline" size="sm" :disabled="metaSaving" @click="saveMeta">
           {{ metaSaving ? "保存中..." : "保存门店信息" }}
         </Button>
-        <Button variant="outline" size="sm" :disabled="syncBusy === 'pull'" @click="restoreFromBackup">
+        <Button
+          v-if="canViewBackupControls"
+          variant="outline"
+          size="sm"
+          :disabled="syncBusy === 'pull'"
+          @click="restoreFromBackup"
+        >
           {{ syncBusy === "pull" ? "恢复中..." : "从备份恢复" }}
         </Button>
-        <Button variant="brand" size="sm" :disabled="syncBusy === 'push'" @click="backupToBackend">
+        <Button
+          v-if="canViewBackupControls"
+          variant="brand"
+          size="sm"
+          :disabled="syncBusy === 'push'"
+          @click="backupToBackend"
+        >
           {{ syncBusy === "push" ? "备份中..." : "备份" }}
         </Button>
       </div>
@@ -495,10 +608,19 @@ function resetData() {
             <p class="mt-1 text-xs text-muted-foreground">服务状态、备份、发布、磁盘和最近错误摘要</p>
           </div>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex min-w-0 flex-wrap items-center justify-start gap-2 sm:justify-end">
           <Pill :tone="opsTone(opsStatus?.ok)">
             {{ opsStatus ? (opsStatus.ok ? "整体正常" : "需要关注") : "未检查" }}
           </Pill>
+          <Button
+            variant="outline"
+            size="sm"
+            :disabled="!opsStatus || diagnosticCopying"
+            @click="copyDiagnosticSummary"
+          >
+            <Copy class="h-3.5 w-3.5" />
+            {{ diagnosticCopying ? "复制中" : "复制摘要" }}
+          </Button>
           <Button variant="outline" size="sm" :disabled="opsLoading" @click="refreshOpsStatus">
             <RefreshCw :class="cn('h-3.5 w-3.5', opsLoading && 'animate-spin')" />
             {{ opsLoading ? "刷新中" : "刷新" }}
@@ -553,7 +675,7 @@ function resetData() {
                 <Activity class="h-3.5 w-3.5 text-brand" aria-hidden="true" /> 备份
               </span>
               <Pill :tone="opsTone(opsStatus.backup.ok, opsStatus.backup.status)" class="px-2 py-1">
-                {{ opsStatus.backup.status }}
+                {{ statusText(opsStatus.backup.status) }}
               </Pill>
             </div>
             <p class="mt-3 text-[11px] text-muted-foreground">
@@ -607,6 +729,77 @@ function resetData() {
               {{ opsStatus.security.checks.nodeEnvProduction ? "生产模式" : "非生产模式" }}；日志
               {{ opsStatus.security.checks.logToFile ? "落盘" : "未落盘" }}
             </p>
+            <p class="mt-1 text-[11px] text-muted-foreground">
+              级别 {{ opsStatus.security.checks.logLevelValid ? "有效" : "异常" }}；保留天数
+              {{ opsStatus.security.checks.logRetentionDaysValid ? "有效" : "异常" }}
+            </p>
+          </div>
+
+          <div class="rounded-lg border border-border bg-muted/20 p-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2 text-xs font-medium">
+                <CheckCircle2 class="h-3.5 w-3.5 text-brand" aria-hidden="true" /> 数据质量
+              </span>
+              <Pill :tone="opsTone(opsStatus.dataQuality.ok, opsStatus.dataQuality.status)" class="px-2 py-1">
+                {{ statusText(opsStatus.dataQuality.status) }}
+              </Pill>
+            </div>
+            <p class="mt-3 text-[11px] text-muted-foreground">
+              问题 {{ opsStatus.dataQuality.issueCount }} 项；客户
+              {{ opsStatus.dataQuality.totals.customers ?? "-" }}；任务
+              {{ opsStatus.dataQuality.totals.tasks ?? "-" }}
+            </p>
+            <p class="mt-1 text-[11px] text-muted-foreground">
+              严重 {{ opsStatus.dataQuality.severityCounts.critical }}；关注
+              {{ opsStatus.dataQuality.severityCounts.warning }}；未检查
+              {{ opsStatus.dataQuality.severityCounts.notChecked }}
+            </p>
+          </div>
+        </div>
+
+        <div class="rounded-lg border border-border bg-background p-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="text-xs font-medium">数据质量</h4>
+              <p class="mt-1 text-[11px] text-muted-foreground">
+                账号、密码、权限、客户/任务引用、AI、交付确认、JSON 字段、业务数据和日志容量
+              </p>
+            </div>
+            <Pill :tone="opsTone(opsStatus.dataQuality.ok, opsStatus.dataQuality.status)" class="px-2 py-1">
+              {{ opsStatus.dataQuality.issueCount }} 项问题
+            </Pill>
+          </div>
+          <div class="mt-3 grid grid-cols-3 gap-2 text-[11px]">
+            <div class="rounded-md bg-muted/35 px-3 py-2">
+              <div class="text-muted-foreground">严重</div>
+              <div class="mt-0.5 font-medium">{{ opsStatus.dataQuality.severityCounts.critical }}</div>
+            </div>
+            <div class="rounded-md bg-muted/35 px-3 py-2">
+              <div class="text-muted-foreground">需关注</div>
+              <div class="mt-0.5 font-medium">{{ opsStatus.dataQuality.severityCounts.warning }}</div>
+            </div>
+            <div class="rounded-md bg-muted/35 px-3 py-2">
+              <div class="text-muted-foreground">未检查</div>
+              <div class="mt-0.5 font-medium">{{ opsStatus.dataQuality.severityCounts.notChecked }}</div>
+            </div>
+          </div>
+          <div class="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+            <div
+              v-for="check in opsStatus.dataQuality.checks"
+              :key="check.id"
+              class="rounded-md bg-muted/35 px-3 py-2 text-xs"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-medium">{{ check.label }}</span>
+                <Pill :tone="opsTone(check.status === 'healthy', check.status)" class="px-2 py-0.5 text-[10px]">
+                  {{ check.count }}
+                </Pill>
+              </div>
+              <p class="mt-1 leading-relaxed text-muted-foreground">{{ check.summary }}</p>
+              <p v-if="check.status !== 'healthy'" class="mt-1 leading-relaxed text-foreground">
+                {{ check.recommendation }}
+              </p>
+            </div>
           </div>
         </div>
 
@@ -654,33 +847,91 @@ function resetData() {
           </div>
         </div>
 
-        <div v-if="isOwner" class="rounded-lg border border-border bg-background p-3">
-          <div class="flex items-center justify-between gap-2">
-            <h4 class="text-xs font-medium">最近审计</h4>
-            <span class="text-[11px] text-muted-foreground">仅老板/管理员可见</span>
+        <div v-if="canViewAudit" class="rounded-lg border border-border bg-background p-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 class="text-xs font-medium">最近审计</h4>
+              <p class="mt-1 text-[11px] text-muted-foreground">
+                共 {{ opsStatus.audit.total }} 条；近期非成功 {{ opsStatus.audit.recentFailureCount }} 条；最近
+                {{ formatDateTime(opsStatus.audit.latestAt) }}
+              </p>
+              <p v-if="opsStatus.audit.malformedCount" class="mt-1 text-[11px] text-[hsl(var(--warn))]">
+                有 {{ opsStatus.audit.malformedCount }} 行审计日志无法解析，请检查日志完整性。
+              </p>
+            </div>
+            <span class="text-[11px] text-muted-foreground">仅老板账号可见</span>
           </div>
+
+          <div class="mt-3 grid gap-2 lg:grid-cols-[1fr_1fr_120px_100px_150px_150px_auto]">
+            <Input v-model="auditFilters.action" placeholder="action" class="h-9 rounded-lg text-xs" />
+            <Input v-model="auditFilters.userId" placeholder="userId" class="h-9 rounded-lg text-xs" />
+            <Select v-model="auditFilters.result" :options="auditResultOptions" class="h-9 rounded-lg text-xs" />
+            <Select v-model="auditPageSize" :options="auditPageSizeOptions" class="h-9 rounded-lg text-xs" />
+            <Input v-model="auditFilters.from" type="datetime-local" class="h-9 rounded-lg text-xs" />
+            <Input v-model="auditFilters.to" type="datetime-local" class="h-9 rounded-lg text-xs" />
+            <div class="flex gap-2">
+              <Button variant="outline" size="icon" :loading="auditLoading" @click="refreshAuditEntries">
+                <Search class="h-3.5 w-3.5" />
+                <span class="sr-only">筛选审计</span>
+              </Button>
+              <Button variant="ghost" size="icon" :disabled="auditLoading" @click="clearAuditFilters">
+                <X class="h-3.5 w-3.5" />
+                <span class="sr-only">清空筛选</span>
+              </Button>
+            </div>
+          </div>
+
+          <div v-if="opsStatus.audit.topActions.length" class="mt-3 flex flex-wrap gap-2">
+            <Pill
+              v-for="item in opsStatus.audit.topActions"
+              :key="item.action"
+              tone="slate"
+              class="px-2 py-0.5 text-[10px]"
+            >
+              {{ item.action }} · {{ item.count }}
+            </Pill>
+          </div>
+          <div v-if="Object.keys(opsStatus.audit.byResult).length" class="mt-2 flex flex-wrap gap-2">
+            <Pill
+              v-for="(count, result) in opsStatus.audit.byResult"
+              :key="result"
+              :tone="result === 'success' ? 'ok' : result === 'warning' ? 'warn' : 'danger'"
+              class="px-2 py-0.5 text-[10px]"
+            >
+              {{ result }} · {{ count }}
+            </Pill>
+          </div>
+
+          <p v-if="auditError" class="mt-3 text-xs text-[hsl(var(--danger))]">{{ auditError }}</p>
+
           <div class="mt-3 grid gap-2 md:grid-cols-2">
-            <p v-if="recentAudit.length === 0" class="text-xs text-muted-foreground">暂无审计记录。</p>
+            <p v-if="recentAudit.length === 0 && !auditLoading" class="text-xs text-muted-foreground">暂无审计记录。</p>
             <div
               v-for="item in recentAudit"
-              :key="item.timestamp + item.action"
+              :key="item.timestamp + item.userId + item.action"
               class="rounded-md bg-muted/35 px-3 py-2 text-xs"
             >
               <div class="flex items-center justify-between gap-2">
-                <span class="font-medium">{{ item.action }}</span>
-                <span class="text-[11px] text-muted-foreground">{{ formatDateTime(item.timestamp) }}</span>
+                <span class="break-all font-medium">{{ item.action }}</span>
+                <Pill
+                  :tone="item.result === 'success' ? 'ok' : item.result === 'warning' ? 'warn' : 'danger'"
+                  class="px-2 py-0.5 text-[10px]"
+                >
+                  {{ item.result || "success" }}
+                </Pill>
               </div>
-              <p class="mt-1 truncate text-[11px] text-muted-foreground">
-                {{ item.userId }} · {{ item.result || "success" }}
+              <p class="mt-1 break-all text-[11px] text-muted-foreground">
+                {{ formatDateTime(item.timestamp) }} · {{ item.userId }}
               </p>
             </div>
           </div>
+          <p class="mt-3 text-[11px] text-muted-foreground">当前筛选 {{ auditTotal }} 条。</p>
         </div>
       </div>
     </Card>
 
     <!-- 数据管理（danger zone） -->
-    <Card v-if="isOwner" class="border-[hsl(var(--danger))]/30 p-6">
+    <Card v-if="canViewDangerZone" class="border-[hsl(var(--danger))]/30 p-6">
       <div class="flex items-center gap-2">
         <AlertTriangle class="h-4 w-4 text-[hsl(var(--danger))]" />
         <h3 class="text-base font-medium">数据管理</h3>

@@ -50,9 +50,18 @@ function isEncrypted(value) {
 
 function mask(value) {
   if (!value) return "";
-  const plain = isEncrypted(value) ? decrypt(value) : value;
-  if (plain.length <= 4) return "****";
-  return "*".repeat(plain.length - 4) + plain.slice(-4);
+  let plain = value;
+  if (isEncrypted(value)) {
+    try {
+      plain = decrypt(value);
+      if (plain === value) return "****";
+    } catch {
+      return "****";
+    }
+  }
+  const text = String(plain);
+  if (text.length <= 4) return "****";
+  return "*".repeat(text.length - 4) + text.slice(-4);
 }
 
 module.exports = { encrypt, decrypt, isEncrypted, mask };

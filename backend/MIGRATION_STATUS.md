@@ -73,10 +73,10 @@
    - ✅ therapist 数据隔离逻辑完整保留
 
    **保留的遗留端点 (标记废弃):**
-   - ⚠️ POST /workspace/sync (LEGACY, owner-only, 使用 store)
-   - ⚠️ GET /workspace (LEGACY, 使用 store)
-   - ⚠️ GET /workspace/snapshots (使用 store 快照功能)
-   - ⚠️ POST /workspace/restore/:id (使用 store 快照功能)
+   - ⚠️ POST /workspace/sync (LEGACY, owner-only, 全量覆盖，使用 store)
+   - ⚠️ GET /workspace (LEGACY, owner-only，全量导出，使用 store)
+   - ⚠️ GET /workspace/snapshots (owner 或 sync.manage，使用 store 快照功能)
+   - ⚠️ POST /workspace/restore/:id (LEGACY, owner-only，会覆盖工作区，使用 store 快照功能)
 
 6. **测试和验证** (Task #116)
    - ✅ 61/79 单元测试通过 (77%)

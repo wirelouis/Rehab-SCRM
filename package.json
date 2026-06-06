@@ -8,6 +8,7 @@
     "test": "npm run test:frontend && npm run test:backend",
     "test:frontend": "cd frontend && npm run test:unit",
     "test:backend": "cd backend && npm test",
+    "test:e2e": "cd frontend && npm run test:e2e --",
     "build:frontend": "cd frontend && npm run build",
     "check:prod-env": "node scripts/check-production-env.js",
     "doctor:prod": "node scripts/doctor-production.js",

@@ -17,7 +17,10 @@ const fs = require("fs");
 const path = require("path");
 const readline = require("readline");
 const bcrypt = require("bcryptjs");
+const { maskDiagnosticText } = require("./lib/diagnostics");
+const { cloneDefaultRolePermissions } = require("./lib/permissions");
 
+const REPO_ROOT = path.resolve(__dirname, "..");
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
 const DATA_FILE = path.join(DATA_DIR, "workspace.json");
 const NON_INTERACTIVE = process.env.INIT_ADMIN_NON_INTERACTIVE === "1";
@@ -80,7 +83,7 @@ function readJsonWorkspace() {
   try {
     return JSON.parse(fs.readFileSync(DATA_FILE, "utf-8"));
   } catch (err) {
-    console.error(`workspace.json 解析失败：${err.message}`);
+    console.error(`workspace.json 解析失败：${maskDiagnosticText(err.message)}`);
     process.exit(1);
   }
 }
@@ -138,7 +141,7 @@ function writeWorkspace(workspace) {
     const store = require("./lib/store");
     store.syncToDatabase(workspace);
   } catch (err) {
-    console.warn(`SQLite 同步失败，但 workspace.json 已写入：${err.message}`);
+    console.warn(`SQLite 同步失败，但 workspace.json 已写入：${maskDiagnosticText(err.message)}`);
   }
 }
 
@@ -281,6 +284,55 @@ function requiredTextError(value, message) {
   return null;
 }
 
+function displayPath(file) {
+  const relative = path.relative(REPO_ROOT, file);
+  if (relative && !relative.startsWith("..") && !path.isAbsolute(relative)) return relative.replace(/\\/g, "/");
+  return maskDiagnosticText(file);
+}
+
+function unique(values) {
+  return [...new Set(values.map((value) => (typeof value === "string" ? value.trim() : "")).filter(Boolean))];
+}
+
+function normalizedPermissions(existingPermissions) {
+  const defaults = cloneDefaultRolePermissions();
+  const source =
+    existingPermissions && typeof existingPermissions === "object" && !Array.isArray(existingPermissions)
+      ? existingPermissions
+      : {};
+  const permissions = { ...source };
+  for (const [role, defaultList] of Object.entries(defaults)) {
+    const existingList = Array.isArray(source[role]) ? source[role] : [];
+    permissions[role] = role === "owner" ? unique([...defaultList, ...existingList]) : unique(existingList);
+    if (permissions[role].length === 0) permissions[role] = [...defaultList];
+  }
+  return permissions;
+}
+
+function normalizedAi(existingAi) {
+  return {
+    enabled: false,
+    baseUrl: "https://api.openai.com/v1",
+    model: "",
+    apiKey: "",
+    temperature: 0.4,
+    lastCheckedAt: "",
+    ...(existingAi && typeof existingAi === "object" && !Array.isArray(existingAi) ? existingAi : {}),
+  };
+}
+
+function normalizedOnboarding(existingOnboarding) {
+  return {
+    permissionsReviewedAt: "",
+    permissionsChangedAt: "",
+    completedAt: "",
+    updatedAt: "",
+    ...(existingOnboarding && typeof existingOnboarding === "object" && !Array.isArray(existingOnboarding)
+      ? existingOnboarding
+      : {}),
+  };
+}
+
 function buildWorkspace(existing, input) {
   return {
     ...existing,
@@ -293,12 +345,9 @@ function buildWorkspace(existing, input) {
       address: existing.meta?.address || "",
       lastSavedAt: existing.meta?.lastSavedAt || "",
     },
-    onboarding: existing.onboarding || {
-      permissionsReviewedAt: "",
-      permissionsChangedAt: "",
-      completedAt: "",
-      updatedAt: "",
-    },
+    ai: normalizedAi(existing.ai),
+    permissions: normalizedPermissions(existing.permissions),
+    onboarding: normalizedOnboarding(existing.onboarding),
     users: [
       {
         id: `user-${Date.now()}`,
@@ -320,7 +369,7 @@ function printSuccess(workspace, account) {
   console.log(`门店/机构：${workspace.meta.clinicName}`);
   console.log(`门店编码：${workspace.workspaceCode}`);
   console.log(`管理员账号：${account.trim()}`);
-  console.log(`数据文件：${DATA_FILE}`);
+  console.log(`数据文件：${displayPath(DATA_FILE)}`);
   console.log("\n下一步：");
   console.log("1. 启动服务：生产环境通常运行 docker compose up -d --build");
   console.log("2. 打开系统：访问你在部署时配置的域名；本地调试默认访问 http://127.0.0.1:5173");
@@ -429,6 +478,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`初始化失败：${err.message}`);
+  console.error(`初始化失败：${maskDiagnosticText(err.message)}`);
   process.exit(1);
 });

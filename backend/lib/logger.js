@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { maskDiagnosticText } = require("./diagnostics");
 
 const LOG_LEVEL = (process.env.LOG_LEVEL || "info").toLowerCase();
 const LEVELS = { debug: 0, info: 1, warn: 2, error: 3 };
@@ -43,22 +44,27 @@ function pruneOldLogs() {
 }
 
 function getStream() {
-  const today = dateStamp();
-  if (today === currentDate && currentStream) return currentStream;
-  if (currentStream) currentStream.end();
-  ensureLogDir();
-  currentStream = fs.createWriteStream(path.join(LOG_DIR, `server-${today}.log`), { flags: "a" });
-  currentStream.on("error", () => {
+  try {
+    const today = dateStamp();
+    if (today === currentDate && currentStream) return currentStream;
+    if (currentStream) currentStream.end();
+    ensureLogDir();
+    currentStream = fs.createWriteStream(path.join(LOG_DIR, `server-${today}.log`), { flags: "a" });
+    currentStream.on("error", () => {
+      currentStream = null;
+    });
+    currentDate = today;
+    pruneOldLogs();
+    return currentStream;
+  } catch {
     currentStream = null;
-  });
-  currentDate = today;
-  pruneOldLogs();
-  return currentStream;
+    return null;
+  }
 }
 
 function maskPII(msg) {
   if (typeof msg !== "string") return msg;
-  return msg.replace(/(\d{3})\d{4}(\d{4})/g, "$1****$2");
+  return maskDiagnosticText(msg);
 }
 
 function log(level, msg) {
@@ -75,4 +81,4 @@ function requestLog(method, path, status, ms) {
   log("info", `${method} ${path} ${status} ${ms}ms`);
 }
 
-module.exports = { log, requestLog };
+module.exports = { log, requestLog, maskPII };

@@ -10,10 +10,10 @@ export interface LoginResponse {
   };
 }
 
-export function login(account: string, password: string, workspaceCode?: string) {
+export function login(account: string, password: string, workspaceCode?: string, rememberDevice = false) {
   return request<LoginResponse>("/auth/login", {
     method: "POST",
-    body: JSON.stringify({ account, password, workspaceCode }),
+    body: JSON.stringify({ account, password, workspaceCode, rememberDevice }),
   });
 }
 

@@ -5,6 +5,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
 const { spawn } = require("node:child_process");
+const Database = require("better-sqlite3");
 const { TEST_ACCOUNTS, writeTestWorkspace } = require("./helpers/testWorkspace");
 
 let appServer;
@@ -56,6 +57,20 @@ async function login(account = TEST_ACCOUNTS.owner.account, password = TEST_ACCO
   assert.ok(res.cookie);
   assert.match(res.cookie, /Max-Age=7200/);
   return res.cookie;
+}
+
+function cookieMaxAge(cookie) {
+  const match = String(cookie || "").match(/Max-Age=(\d+)/);
+  return match ? Number(match[1]) : null;
+}
+
+function latestSessionForUser(userId) {
+  const db = new Database(path.join(dataDir, "workspace.db"), { readonly: true });
+  try {
+    return db.prepare("SELECT * FROM sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT 1").get(userId);
+  } finally {
+    db.close();
+  }
 }
 
 async function waitForReady() {
@@ -115,6 +130,20 @@ function writeOpsArtifacts() {
   );
 }
 
+function appendAuditEntries(entries) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.appendFileSync(path.join(dataDir, "audit.log"), entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+}
+
+function withDb(fn) {
+  const db = new Database(path.join(dataDir, "workspace.db"));
+  try {
+    return fn(db);
+  } finally {
+    db.close();
+  }
+}
+
 function stopProcess(proc) {
   return new Promise((resolve) => {
     if (!proc || proc.killed) return resolve();
@@ -153,6 +182,7 @@ test.before(async () => {
       LOG_LEVEL: "error",
       LOG_TO_FILE: "0",
       SESSION_TTL_HOURS: "2",
+      REMEMBER_SESSION_TTL_DAYS: "30",
       DATA_DIR: dataDir,
       DB_FILE: path.join(dataDir, "workspace.db"),
       SQLITE_DUAL_WRITE: "true",
@@ -206,7 +236,13 @@ test("ops status handles missing optional production artifacts and records audit
   assert.equal(status.body.database.quickCheck, true);
   assert.equal(status.body.backup.status, "missing");
   assert.equal(status.body.release.present, false);
+  assert.equal(Array.isArray(status.body.dataQuality.checks), true);
+  assert.equal(status.body.audit.hidden, undefined);
+  assert.ok(status.body.dataQuality.checks.some((check) => check.id === "accountLoginObservability"));
+  assert.ok(status.body.dataQuality.checks.some((check) => check.id === "onboarding"));
+  assert.equal(typeof status.body.dataQuality.severityCounts.warning, "number");
   assert.equal(Array.isArray(status.body.recommendations), true);
+  assert.equal(status.body.audit.total > 0, true);
   assert.equal(JSON.stringify(status.body).includes("ENCRYPTION_KEY"), false);
 
   const auditLog = await request("GET", "/audit?page=1&pageSize=20", { cookie });
@@ -216,16 +252,296 @@ test("ops status handles missing optional production artifacts and records audit
 
 test("ops status summarizes artifacts without leaking full paths or raw PII", async () => {
   writeOpsArtifacts();
+  appendAuditEntries([
+    {
+      timestamp: new Date().toISOString(),
+      userId: "audit-user-13812345678",
+      action: "audit.secret.sk-live-secret123456.13812345678",
+      target: "customer-13812345678",
+      ip: "203.0.113.88",
+      userAgent: "test",
+      result: "fail",
+      detail: "token=raw-secret",
+    },
+  ]);
   const cookie = await login();
   const status = await request("GET", "/ops/status", { cookie });
   assert.equal(status.status, 200);
+  assert.equal(status.body.ok, false);
   assert.equal(status.body.backup.status, "healthy");
   assert.equal(status.body.backup.archiveFile, "rehab-scrm-test.tar.gz");
   assert.equal(status.body.release.commit, "abcdef123456");
   assert.equal(status.body.logs.errorCount, 1);
   assert.match(status.body.logs.recentErrors[0].summary, /138\*\*\*\*5678/);
+  assert.equal(status.body.audit.total > 0, true);
   assert.equal(JSON.stringify(status.body).includes("13812345678"), false);
+  assert.equal(JSON.stringify(status.body).includes("sk-live-secret123456"), false);
+  assert.equal(JSON.stringify(status.body).includes("raw-secret"), false);
+  assert.equal(JSON.stringify(status.body).includes("203.0.113.88"), false);
   assert.equal(JSON.stringify(status.body).includes("C:/secret"), false);
+  assert.equal(JSON.stringify(status.body).includes(TEST_ACCOUNTS.owner.account), false);
+});
+
+test("ops status data quality detects bad references and damaged JSON without leaking customer PII", async () => {
+  let previousPermissions = null;
+  withDb((db) => {
+    db.pragma("foreign_keys = OFF");
+    previousPermissions = db.prepare("SELECT value FROM workspace_meta WHERE key = 'permissions'").get()?.value || null;
+    db.prepare(
+      `
+        INSERT INTO customers (
+          id, name, phone, stage, status, operations_owner_id, therapist_id, tags, ai, followups
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `
+    ).run(
+      "dq-customer-bad",
+      "Sensitive Customer",
+      "13812345678",
+      "初诊建档",
+      "待跟进",
+      null,
+      "missing-therapist",
+      "not-json",
+      "{}",
+      "[]"
+    );
+    db.prepare(
+      `
+        INSERT INTO tasks (id, customer_id, title, status, assigned_role, assigned_user_id)
+        VALUES (?, ?, ?, ?, ?, ?)
+      `
+    ).run("dq-orphan-task", "missing-customer", "Data quality orphan task", "open", "therapist", "missing-therapist");
+    db.prepare("INSERT INTO activities (id, date, type, customer_id, actor, content) VALUES (?, ?, ?, ?, ?, ?)").run(
+      "dq-orphan-activity",
+      "2026-06-06",
+      "测试活动",
+      "missing-customer",
+      "系统",
+      "orphan activity"
+    );
+    db.prepare("INSERT INTO users (id, account, password, name, role) VALUES (?, ?, ?, ?, ?)").run(
+      "dq-extra-owner-1",
+      "dq-extra-owner-1",
+      "hashed",
+      "Extra Owner 1",
+      "owner"
+    );
+    db.prepare("INSERT INTO users (id, account, password, name, role) VALUES (?, ?, ?, ?, ?)").run(
+      "dq-extra-owner-2",
+      "dq-extra-owner-2",
+      "hashed",
+      "Extra Owner 2",
+      "owner"
+    );
+    db.prepare("INSERT OR REPLACE INTO workspace_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))").run(
+      "permissions",
+      JSON.stringify({
+        owner: ["ops.view", "settings.view", "unknown.permission"],
+        rogue: ["ops.view"],
+        operations: "bad",
+      })
+    );
+  });
+
+  try {
+    const cookie = await login();
+    const status = await request("GET", "/ops/status", { cookie });
+    assert.equal(status.status, 200);
+    assert.equal(status.body.dataQuality.status, "critical");
+    assert.ok(status.body.dataQuality.issueCount >= 5);
+    assert.ok(status.body.dataQuality.severityCounts.critical >= 1);
+    assert.ok(status.body.dataQuality.severityCounts.warning >= 1);
+    const checks = Object.fromEntries(status.body.dataQuality.checks.map((check) => [check.id, check]));
+    assert.ok(checks.ownerAccounts.count >= 1);
+    assert.ok(checks.orphanTasks.count >= 1);
+    assert.ok(checks.taskAssignees.count >= 1);
+    assert.ok(checks.customerOwners.count >= 1);
+    assert.ok(checks.therapistReferences.count >= 2);
+    assert.ok(checks.activityReferences.count >= 1);
+    assert.ok(checks.permissionAnomalies.count >= 1);
+    assert.ok(checks.jsonFields.count >= 1);
+    assert.equal(JSON.stringify(status.body).includes("Sensitive Customer"), false);
+    assert.equal(JSON.stringify(status.body).includes("13812345678"), false);
+  } finally {
+    withDb((db) => {
+      db.prepare("DELETE FROM tasks WHERE id = ?").run("dq-orphan-task");
+      db.prepare("DELETE FROM activities WHERE id = ?").run("dq-orphan-activity");
+      db.prepare("DELETE FROM customers WHERE id = ?").run("dq-customer-bad");
+      db.prepare("DELETE FROM users WHERE id IN (?, ?)").run("dq-extra-owner-1", "dq-extra-owner-2");
+      if (previousPermissions === null) {
+        db.prepare("DELETE FROM workspace_meta WHERE key = 'permissions'").run();
+      } else {
+        db.prepare("INSERT OR REPLACE INTO workspace_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))").run(
+          "permissions",
+          previousPermissions
+        );
+      }
+    });
+  }
+});
+
+test("audit supports filters, pagination, and rejects invalid date filters", async () => {
+  const cookie = await login();
+  const now = Date.now();
+  const matchTimestamp = new Date(now - 60_000).toISOString();
+  const otherTimestamp = new Date(now - 3_600_000).toISOString();
+  appendAuditEntries([
+    {
+      timestamp: matchTimestamp,
+      userId: TEST_ACCOUNTS.owner.id,
+      action: "audit.filter.match",
+      target: "customer-13812345678",
+      ip: "203.0.113.88",
+      userAgent: "test",
+      result: "fail",
+      detail: "apiKey=sk-audit-secret123456",
+    },
+    {
+      timestamp: otherTimestamp,
+      userId: TEST_ACCOUNTS.operations.id,
+      action: "audit.filter.other",
+      target: null,
+      ip: "127.0.0.1",
+      userAgent: "test",
+      result: "success",
+      detail: null,
+    },
+  ]);
+
+  const from = encodeURIComponent(new Date(now - 120_000).toISOString());
+  const to = encodeURIComponent(new Date(now).toISOString());
+  const filtered = await request(
+    "GET",
+    `/audit?action=audit.filter.match&userId=${TEST_ACCOUNTS.owner.id}&result=fail&from=${from}&to=${to}&page=1&pageSize=1`,
+    { cookie }
+  );
+  assert.equal(filtered.status, 200);
+  assert.equal(filtered.body.total, 1);
+  assert.equal(filtered.body.page, 1);
+  assert.equal(filtered.body.pageSize, 1);
+  assert.equal(filtered.body.items[0].action, "audit.filter.match");
+  assert.equal(Object.hasOwn(filtered.body.items[0], "target"), false);
+  assert.equal(Object.hasOwn(filtered.body.items[0], "ip"), false);
+  assert.equal(Object.hasOwn(filtered.body.items[0], "userAgent"), false);
+  assert.equal(Object.hasOwn(filtered.body.items[0], "detail"), false);
+  assert.equal(JSON.stringify(filtered.body).includes("203.0.113.88"), false);
+  assert.equal(JSON.stringify(filtered.body).includes("13812345678"), false);
+  assert.equal(JSON.stringify(filtered.body).includes("sk-audit-secret123456"), false);
+
+  const invalid = await request("GET", "/audit?from=not-a-date", { cookie });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.body.error, "bad_request");
+});
+
+test("failed login attempts are audited without exposing attempted account", async () => {
+  const cookie = await login();
+  const failed = await request("POST", "/auth/login", {
+    body: { account: "attacker-13812345678@example.com", password: "wrong-password" },
+  });
+  assert.equal(failed.status, 401);
+
+  const auditLog = await request("GET", "/audit?action=login.fail&result=fail&page=1&pageSize=10", { cookie });
+  const text = JSON.stringify(auditLog.body);
+  assert.equal(auditLog.status, 200);
+  assert.ok(auditLog.body.total >= 1);
+  assert.ok(auditLog.body.items.some((item) => item.action === "login.fail" && item.result === "fail"));
+  assert.equal(text.includes("attacker-13812345678@example.com"), false);
+  assert.equal(text.includes("wrong-password"), false);
+});
+
+test("remember device login uses long HttpOnly session without returning tokens", async () => {
+  const before = Date.now();
+  const res = await request("POST", "/auth/login", {
+    body: {
+      account: TEST_ACCOUNTS.owner.account,
+      password: TEST_ACCOUNTS.owner.password,
+      rememberDevice: true,
+    },
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.token, undefined);
+  assert.equal(res.body.workspace, undefined);
+  assert.ok(res.cookie);
+  assert.equal(cookieMaxAge(res.cookie), 30 * 24 * 60 * 60);
+  assert.match(res.cookie, /HttpOnly/);
+  assert.match(res.cookie, /SameSite=Strict/);
+
+  const session = latestSessionForUser(TEST_ACCOUNTS.owner.id);
+  const expiresInMs = session.expires_at - before;
+  assert.ok(expiresInMs > 29 * 24 * 60 * 60 * 1000, `expiresInMs=${expiresInMs}`);
+  assert.ok(expiresInMs <= 31 * 24 * 60 * 60 * 1000, `expiresInMs=${expiresInMs}`);
+});
+
+test("logout clears remembered device session", async () => {
+  const loginRes = await request("POST", "/auth/login", {
+    body: {
+      account: TEST_ACCOUNTS.owner.account,
+      password: TEST_ACCOUNTS.owner.password,
+      rememberDevice: true,
+    },
+  });
+  assert.equal(loginRes.status, 200, JSON.stringify(loginRes.body));
+  assert.equal(cookieMaxAge(loginRes.cookie), 30 * 24 * 60 * 60);
+
+  const logout = await request("POST", "/auth/logout", { cookie: loginRes.cookie });
+  assert.equal(logout.status, 200);
+  assert.equal(cookieMaxAge(logout.cookie), 0);
+
+  const session = await request("GET", "/auth/session", { cookie: loginRes.cookie });
+  assert.equal(session.status, 401);
+});
+
+test("password change revokes remembered device sessions", async () => {
+  const ownerCookie = await login();
+  const account = `remembered-user-${Date.now()}`;
+  const create = await request("POST", "/users", {
+    cookie: ownerCookie,
+    body: {
+      account,
+      password: "remember-pass-123",
+      name: "Remembered User",
+      title: "Ops",
+      role: "operations",
+    },
+  });
+  assert.equal(create.status, 201, JSON.stringify(create.body));
+
+  const rememberedLogin = await request("POST", "/auth/login", {
+    body: {
+      account,
+      password: "remember-pass-123",
+      rememberDevice: true,
+    },
+  });
+  assert.equal(rememberedLogin.status, 200, JSON.stringify(rememberedLogin.body));
+  assert.equal(cookieMaxAge(rememberedLogin.cookie), 30 * 24 * 60 * 60);
+
+  const change = await request("POST", `/users/${create.body.user.id}/change-password`, {
+    cookie: ownerCookie,
+    body: { newPassword: "remember-pass-456" },
+  });
+  assert.equal(change.status, 200, JSON.stringify(change.body));
+  assert.ok(change.body.revokedSessions >= 1);
+
+  const oldSession = await request("GET", "/auth/session", { cookie: rememberedLogin.cookie });
+  assert.equal(oldSession.status, 401);
+
+  const newLogin = await request("POST", "/auth/login", {
+    body: { account, password: "remember-pass-456" },
+  });
+  assert.equal(newLogin.status, 200, JSON.stringify(newLogin.body));
+});
+
+test("invalid remember device value is rejected", async () => {
+  const res = await request("POST", "/auth/login", {
+    body: {
+      account: TEST_ACCOUNTS.owner.account,
+      password: TEST_ACCOUNTS.owner.password,
+      rememberDevice: "true",
+    },
+  });
+  assert.equal(res.status, 400);
+  assert.match(res.body.message, /记住此设备/);
 });
 
 test("cookie session refreshes via GET /auth/session", async () => {
@@ -835,4 +1151,39 @@ test("ops status requires ops.view for non-owner users", async () => {
   const allowed = await request("GET", "/ops/status", { cookie: operationsCookie });
   assert.equal(allowed.status, 200);
   assert.ok(allowed.body.checkedAt);
+  assert.equal(allowed.body.audit.hidden, true);
+  assert.equal(allowed.body.audit.total, 0);
+  assert.deepEqual(allowed.body.audit.topActions, []);
+
+  const auditDenied = await request("GET", "/audit", { cookie: operationsCookie });
+  assert.equal(auditDenied.status, 403);
+});
+
+test("damaged permission matrix degrades to forbidden for non-owner users without leaking secrets", async () => {
+  const ownerCookie = await login();
+  const operationsCookie = await login(TEST_ACCOUNTS.operations.account, TEST_ACCOUNTS.operations.password);
+  const db = new Database(path.join(dataDir, "workspace.db"));
+  const original = db.prepare("SELECT value FROM workspace_meta WHERE key = 'permissions'").get()?.value || "";
+
+  try {
+    db.prepare("UPDATE workspace_meta SET value = ? WHERE key = 'permissions'").run(
+      "{bad permissions apiKey=sk-permission-secret123456 13812345678"
+    );
+
+    const denied = await request("GET", "/ops/status", { cookie: operationsCookie });
+    assert.equal(denied.status, 403);
+
+    const ownerStatus = await request("GET", "/ops/status", { cookie: ownerCookie });
+    assert.equal(ownerStatus.status, 200);
+    const text = JSON.stringify(ownerStatus.body);
+    assert.equal(
+      ownerStatus.body.dataQuality.checks.some((check) => check.id === "permissionAnomalies"),
+      true
+    );
+    assert.equal(text.includes("sk-permission-secret123456"), false);
+    assert.equal(text.includes("13812345678"), false);
+  } finally {
+    db.prepare("UPDATE workspace_meta SET value = ? WHERE key = 'permissions'").run(original);
+    db.close();
+  }
 });

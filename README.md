@@ -38,7 +38,7 @@ Node.js 20 只在本地调试或运行辅助检查脚本时需要。生产容器
 
 小门店部署可以按“能登录、能录客户、能备份、能恢复”的标准验收：完成 `prepare:prod`、管理员初始化、`deploy:prod`、`status:prod`，再确认老板账号可以登录并创建客户和任务。
 
-大企业单机部署在同一套 Compose 上增加运维验收：老板/管理员进入“系统设置 → 部署与运维”，确认 `/api/ready`、SQLite quick_check、最近成功备份、磁盘空间、release 记录、错误日志摘要和权限确认状态都可见。需要把运维查看权交给运营管理员时，在“角色权限”里给对应角色勾选 `查看运维状态`。
+大企业单机部署在同一套 Compose 上增加运维验收：owner 进入“系统设置 → 部署与运维”，确认 `/api/ready`、SQLite quick_check、最近成功备份、磁盘空间、release 记录、错误日志摘要、审计摘要、数据质量和权限确认状态都可见。需要把运维查看权交给运营管理员时，在“角色权限”里给对应角色勾选 `查看运维状态`；运营管理员只能看运维状态和数据质量，不能查看审计记录或复制含审计摘要的诊断报告。需要委派账号管理时，单独授予 `用户管理`，不要共享 owner 账号。旧版全量同步入口只保留给 owner 做迁移或应急兜底，不作为运营管理员日常备份方式。
 
 ## 生产部署总览
 
@@ -82,17 +82,19 @@ cp .env.example .env
 
 打开 `.env`，至少修改这些内容：
 
-| 变量                    | 必须怎么填                                                | 为什么重要                     |
-| ----------------------- | --------------------------------------------------------- | ------------------------------ |
-| `APP_BIND_ADDRESS`      | 默认 `127.0.0.1`；需要 IP 直连时改为 `0.0.0.0`            | 控制应用高端口是否暴露到公网   |
-| `APP_HOST_PORT`         | 默认 `18080`                                              | 外层反代转发到这个宿主机端口   |
-| `APP_UID` / `APP_GID`   | Linux 上填部署用户的 `id -u` / `id -g`                    | 让非 root 容器能写入 `./data`  |
-| `PUBLIC_ORIGIN`         | 填浏览器最终访问地址，例如 `https://scrm.your-clinic.com` | 用于部署检查和排查             |
-| `CORS_ORIGINS`          | 通常与 `PUBLIC_ORIGIN` 一致                               | 后端只允许这个来源的浏览器访问 |
-| `ENCRYPTION_KEY`        | 填 64 位 hex 字符串                                       | 用于加密保存 AI API Key        |
-| `SESSION_TTL_HOURS`     | 通常保留 `24`                                             | 控制登录有效期                 |
-| `BACKUP_RETENTION_DAYS` | 通常保留 `7`                                              | 控制自动备份保留天数           |
-| `BACKUP_MAX_AGE_HOURS`  | 通常保留 `48`                                             | 判断最近成功备份是否过期       |
+| 变量                        | 必须怎么填                                                | 为什么重要                     |
+| --------------------------- | --------------------------------------------------------- | ------------------------------ |
+| `APP_BIND_ADDRESS`          | 默认 `127.0.0.1`；需要 IP 直连时改为 `0.0.0.0`            | 控制应用高端口是否暴露到公网   |
+| `APP_HOST_PORT`             | 默认 `18080`                                              | 外层反代转发到这个宿主机端口   |
+| `APP_UID` / `APP_GID`       | Linux 上填部署用户的 `id -u` / `id -g`                    | 让非 root 容器能写入 `./data`  |
+| `PUBLIC_ORIGIN`             | 填浏览器最终访问地址，例如 `https://scrm.your-clinic.com` | 用于部署检查和排查             |
+| `CORS_ORIGINS`              | 通常与 `PUBLIC_ORIGIN` 一致                               | 后端只允许这个来源的浏览器访问 |
+| `ENCRYPTION_KEY`            | 填 64 位 hex 字符串                                       | 用于加密保存 AI API Key        |
+| `SESSION_TTL_HOURS`         | 通常保留 `24`                                             | 控制登录有效期                 |
+| `REMEMBER_SESSION_TTL_DAYS` | 通常保留 `30`                                             | 控制“记住此设备”有效期         |
+| `LOG_TO_FILE`               | 生产保持 `1`，`LOG_RETENTION_DAYS` 大于 0                 | 让诊断脚本能读取错误摘要       |
+| `BACKUP_RETENTION_DAYS`     | 通常保留 `7`                                              | 控制自动备份保留天数           |
+| `BACKUP_MAX_AGE_HOURS`      | 通常保留 `48`                                             | 判断最近成功备份是否过期       |
 
 生成 `ENCRYPTION_KEY`：
 
@@ -114,15 +116,7 @@ npm run check:prod-env
 
 成功时会看到“生产环境检查通过”。如果提示 `your-clinic.com`、`ENCRYPTION_KEY` 占位值或 localhost，请回到 `.env` 按提示修改。
 
-更完整的生产预检可以运行：
-
-```bash
-npm run doctor:prod
-```
-
-它会检查 `.env`、访问地址、CORS、数据目录、备份目录、`.dockerignore`、Node 版本以及 Docker Compose 配置。失败信息会尽量说明“哪里错了”和“应该怎么改”。
-
-这一步是推荐检查项，不是 Docker 启动前置条件。只安装 Docker 的生产服务器也可以继续后续步骤；GitHub Actions 会在发布前执行同一项检查。
+`PUBLIC_ORIGIN` 和 `CORS_ORIGINS` 都必须是 origin，不要带路径、查询参数或 `#`。正式域名建议使用 HTTPS；只有 `localhost`、`127.0.0.1` 和 `[::1]` 会被视为本机 HTTP 试跑。`status:prod` 和“部署与运维”的 Security 分区也会检查占位值、无效 origin、`CORS_ORIGINS` 未包含 `PUBLIC_ORIGIN` 等问题，但不会输出具体域名或密钥值。
 
 正式部署前建议先准备数据目录并检查写入权限：
 
@@ -131,6 +125,16 @@ npm run prepare:prod
 ```
 
 如果服务器不安装 Node.js，也可以手动创建 `data/workspace`、`data/logs`、`data/snapshots`、`data/backups`、`data/releases` 和 `secrets`，并确保 `.env` 中的 `APP_UID`/`APP_GID` 对这些目录有写权限。
+
+更完整的生产预检可以运行：
+
+```bash
+npm run doctor:prod
+```
+
+它会只读检查 `.env`、访问地址、CORS、数据目录、备份目录、`.dockerignore`、Node 版本以及 Docker Compose 配置，不会创建目录或修改生产数据。失败信息会尽量说明“哪里错了”和“应该怎么改”。
+
+这一步是推荐检查项，不是 Docker 启动前置条件。只安装 Docker 的生产服务器也可以继续后续步骤；GitHub Actions 会在发布前执行同一项检查。
 
 ## 3. 配置外层反向代理
 
@@ -203,10 +207,10 @@ CORS_ORIGINS=http://服务器IP:18080
 启动前可以先验证 Docker Compose 配置：
 
 ```bash
-docker compose --env-file .env config
+docker compose --env-file .env config --quiet
 ```
 
-如果命令能输出完整配置且没有报错，说明 compose 文件、环境变量文件和基础语法都能被 Docker 识别。
+如果命令没有报错，说明 compose 文件、环境变量文件和基础语法都能被 Docker 识别。不要在交付日志里输出完整合成配置，避免把环境变量带出去。
 
 ## 4. 准备数据目录并创建第一个管理员
 
@@ -217,6 +221,8 @@ docker compose --env-file .env config
 ```bash
 npm run prepare:prod
 ```
+
+`prepare:prod` 会读取 `.env` 中的 `APP_UID`/`APP_GID`。Linux 上如果用 root 执行，它会按这组 UID/GID 调整目录归属；如果用普通部署用户执行，它会检查这组容器用户是否能写入 `data/*` 和 `secrets`，避免启动后才发现 SQLite 或备份目录权限错误。
 
 第一次部署时，先构建后端镜像：
 
@@ -264,9 +270,9 @@ docker compose run --rm --no-deps \
 npm run deploy:prod
 ```
 
-它会依次执行生产目录检查、环境变量检查、生产预检、备份、`docker compose config`、镜像构建、启动服务、冒烟检查，并把当前发布信息写入 `data/releases/current.json`。
+它会依次执行生产目录检查、环境变量检查、只读生产预检、预部署备份、`docker compose config --quiet`、镜像构建、启动服务、冒烟检查，并把当前发布信息写入 `data/releases/current.json`。冒烟检查会验证首页、`/api/live`、`/api/ready`；如果提供 `SMOKE_ACCOUNT` 和 `SMOKE_PASSWORD`，还会登录并用返回的 Cookie 验证 `/api/auth/session`。
 
-如果你正在初始化一个全新环境，必须先完成上一节的管理员初始化。`deploy:prod` 会在启动前备份现有数据；空数据目录会被视为异常，避免生成没有业务价值的空备份。
+如果你正在初始化一个全新环境，必须先完成上一节的管理员初始化。`deploy:prod` 会在 `data/workspace` 已有数据时先备份再升级；如果这是首部署且目录仍为空，会跳过预部署备份并继续启动，避免生成没有业务价值的空备份。首部署完成后，请确认 backup 服务或 `npm run backup:prod` 已产生第一次成功备份。
 
 发布后查看状态：
 
@@ -274,7 +280,14 @@ npm run deploy:prod
 npm run status:prod
 ```
 
-输出会包含 compose 状态、`/api/ready` 响应、当前 release、最近备份状态、数据盘剩余空间和最近后端错误摘要。
+输出会包含 compose 状态、`/api/ready` 响应、当前 release、最近备份状态、数据盘剩余空间、DataQuality 数据质量检查、最近后端错误计数与摘要、Audit 摘要、Security 配置检查和 Recommendations 建议汇总；DataQuality 会覆盖账号数量、登录可观测性、密码存储、权限、客户/任务/活动引用、JSON、AI/onboarding、AI Key 加密状态、业务数据容量和日志/审计容量。Security 会检查生产模式、加密密钥、日志落盘、绑定地址、`PUBLIC_ORIGIN`、`CORS_ORIGINS` 和 HTTPS/本机试跑口径。备份路径、错误、origin、密钥和日志会按可复制诊断摘要口径脱敏。Logs 只读取日志尾部窗口，并输出稳定的 `recentErrorCount`；Audit 摘要使用流式聚合，不会把完整日志或完整审计明细输出给交付人员。Backup 或 Release 显示 `invalid` 时，表示对应 JSON 状态文件存在但已损坏，需要先修复或重新生成后再继续验收。
+
+企业交付诊断建议按同一套顺序留痕：
+
+1. 运行 `npm run status:prod`，确认 Ready、Database、Backup、Release、Storage、DataQuality、Logs、Audit、Security 和 Recommendations 分区都可读。
+2. 用 owner 登录“系统设置 → 部署与运维”，确认服务就绪、备份新鲜度、数据质量、最近错误、审计摘要和审计过滤可用。
+3. 点击“复制摘要”，把脱敏诊断摘要发给交付或运维团队；摘要只包含状态、数量和建议，不包含客户手机号、AI Key、审计 target/detail/IP 或完整日志。owner 摘要会显示审计总数、近期非成功数、动作/结果聚合和无法解析的审计行数量。
+4. 如需运营管理员日常巡检，只授予 `查看运维状态`；如需委派账号管理，再单独授予 `用户管理`，不要共享 owner 账号。
 
 你也可以直接查看 compose 状态：
 
@@ -306,7 +319,7 @@ https://scrm.your-clinic.com
 http://localhost:18080
 ```
 
-使用刚才创建的管理员账号和密码登录。登录页不会显示快速登录、演示账号或密码提示。
+使用刚才创建的管理员账号和密码登录。登录页不会显示快速登录、演示账号或密码提示；“记住此设备 30 天”只会延长后端 HttpOnly Cookie 会话，不会把密码保存到前端或后端。
 
 第一次登录后，工作台会显示“基础配置向导”。建议按向导顺序完成：
 
@@ -323,16 +336,16 @@ http://localhost:18080
 
 生产数据默认保存在项目目录下的 `data/` 中：
 
-| 宿主机目录         | 容器目录              | 内容                      |
-| ------------------ | --------------------- | ------------------------- |
-| `./data/workspace` | `/app/data`           | SQLite 数据库和 JSON 镜像 |
-| `./data/logs`      | `/app/data/logs`      | 后端日志                  |
-| `./data/snapshots` | `/app/data/snapshots` | 应用快照                  |
-| `./data/backups`   | `/backups`            | 每日压缩备份              |
+| 宿主机目录         | 容器目录              | 内容                        |
+| ------------------ | --------------------- | --------------------------- |
+| `./data/workspace` | `/app/data`           | SQLite、JSON 镜像和审计日志 |
+| `./data/logs`      | `/app/data/logs`      | 后端日志                    |
+| `./data/snapshots` | `/app/data/snapshots` | 应用快照                    |
+| `./data/backups`   | `/backups`            | 每日压缩备份                |
 
-`backup` 服务会每天先用 SQLite 原生备份 API 生成一致性的 `workspace.db` 副本，再把 `workspace` 和 `snapshots` 打包到 `data/backups`，默认保留 7 天。这样后端运行在 WAL 模式时，也不会直接压缩正在写入的数据库文件。
+`backup` 服务会每天先用 SQLite 原生备份 API 生成一致性的 `workspace.db` 副本，再把 `workspace` 和 `snapshots` 打包到 `data/backups`，默认保留 7 天。这样后端运行在 WAL 模式时，也不会直接压缩正在写入的数据库文件；`workspace` 中的 `audit.log` 会随业务数据一起备份。
 
-每次备份尝试都会写入 `data/backups/.backup-status.json`，记录最近尝试时间、最近成功/失败时间、备份包路径、错误信息和是否使用 SQLite 原生备份。`backup` 容器的 healthcheck 会根据 `BACKUP_MAX_AGE_HOURS` 判断最近成功备份是否过期。
+每次备份尝试都会写入 `data/backups/.backup-status.json`，记录最近尝试时间、最近成功/失败时间、备份包路径、脱敏错误摘要和是否使用 SQLite 原生备份。备份必须包含 `workspace/` 数据；只有 snapshots 的异常包会被备份和恢复脚本拒绝。`backup` 容器的 healthcheck 会根据 `BACKUP_MAX_AGE_HOURS` 判断最近成功备份是否过期。
 
 手动备份：
 
@@ -350,7 +363,7 @@ npm run backup:prod
 docker compose down
 ```
 
-然后执行恢复。恢复脚本必须追加 `--confirm`，并会先校验压缩包内容，只允许 `workspace/` 和 `snapshots/`，拒绝绝对路径、`..` 和其他异常条目。恢复时会先解压到 staging；如果发现 `workspace.db`，会执行 SQLite `PRAGMA integrity_check`，通过后才替换当前数据目录。替换前，当前 `workspace` 和 `snapshots` 会复制到 `data/pre-restore-时间戳`：
+然后执行恢复。恢复脚本必须追加 `--confirm`，并会先校验压缩包内容，只允许 `workspace/` 和 `snapshots/`，拒绝绝对路径、`..`、符号链接、硬链接、特殊文件和其他异常条目。恢复时会先解压到 staging；如果发现 `workspace.db`，会执行 SQLite `PRAGMA integrity_check`，通过后才替换当前数据目录。替换前，当前 `workspace` 和 `snapshots` 会复制到 `data/pre-restore-时间戳`；如果替换阶段失败，脚本会尝试从这份安全副本自动回滚。即使备份包里没有 `snapshots/`，恢复后也会保留标准 `workspace` 和 `snapshots` 目录。如果脚本由 root 执行，恢复后的 `workspace` 和 `snapshots` 会按 `.env` 中的 `APP_UID`/`APP_GID` 调整归属，避免非 root 后端容器无法写入 SQLite 或审计日志：
 
 ```bash
 npm run restore:prod -- data/backups/rehab-scrm-20260605-120000.tar.gz --confirm
@@ -372,7 +385,7 @@ npm run deploy:prod
 npm run status:prod
 ```
 
-如果你只想手动拆开执行，也可以先备份、再预检和重建：
+如果你只想手动拆开执行，已有生产数据时先备份、再预检和重建：
 
 ```bash
 npm run backup:prod
@@ -402,7 +415,7 @@ docker compose logs --tail=100 backend
 - [ ] `npm run deploy:prod` 已成功完成。
 - [ ] `npm run status:prod` 显示 `/api/ready` 通过。
 - [ ] `docker compose ps` 中服务都在运行。
-- [ ] “系统设置 → 部署与运维”中服务就绪、数据库、备份、磁盘、发布、安全配置都可见。
+- [ ] “系统设置 → 部署与运维”中服务就绪、数据库、备份、磁盘、发布、安全配置和数据质量都可见。
 - [ ] 大企业交付时，已确认是否需要给运营管理员授权 `查看运维状态`。
 - [ ] 浏览器可以访问 HTTPS 地址。
 - [ ] 管理员可以登录，刷新页面后会话仍有效。
@@ -410,7 +423,7 @@ docker compose logs --tail=100 backend
 - [ ] 工作台“基础配置向导”可见，并能按步骤进入对应页面。
 - [ ] 已在“系统设置”点击“确认角色权限已检查”。
 - [ ] 可以创建用户、客户和任务。
-- [ ] owner 可查看最近审计摘要，非 owner 只能在授权后查看运维状态。
+- [ ] owner 可查看最近审计摘要、动作/结果分布和脱敏审计过滤结果，非 owner 只能在授权后查看运维状态和数据质量。
 - [ ] `data/backups/.backup-status.json` 显示最近成功备份，备份服务没有报错。
 
 ## 本地调试
@@ -505,9 +518,10 @@ npm run test:e2e -- --timeout=60000 --reporter=line
 ## 安全约定
 
 - 登录只使用 HttpOnly Cookie，前端不保存 token。
-- 前端不会保存密码或明文 AI Key。
-- AI Key 由后端加密保存；生产环境缺少有效 `ENCRYPTION_KEY` 时不能保存 AI Key。
-- 旧版 `GET /workspace` 和 `POST /workspace/sync` 仅保留给 owner 或具备 `sync.manage` 的迁移场景使用。
+- “记住此设备”是长期 HttpOnly Cookie 会话，退出登录或修改密码会撤销对应会话；系统不保存明文密码，也不把密码写入 localStorage/sessionStorage。
+- 前端不会保存密码或明文 AI Key；浏览器原生密码管理器可以按用户选择保存和回填账号密码。
+- AI Key 由后端加密保存；生产环境缺少有效 `ENCRYPTION_KEY` 时不能保存 AI Key，DataQuality 也会提示已启用 AI 但 Key 仍是明文的异常状态。
+- 旧版 `GET /workspace`、`POST /workspace/sync` 和 `POST /workspace/restore/:id` 会暴露或覆盖全工作区，仅保留给 owner 做迁移或应急兜底。
 - 普通前端启动使用 `/auth/session`、`/workspace/meta`、`/workspace/ai`、`/workspace/permissions`、`/customers`、`/tasks`、`/activities` 等细粒度接口。
 - 不要提交 `.env`、`backend/data`、`data`、日志、快照或备份文件。
 
