@@ -47,6 +47,21 @@ jobs:
           set -o pipefail
           npm test 2>&1 | tee backend-test.log
       - if: failure()
+        name: Annotate backend test failure
+        run: |
+          node - <<'NODE'
+          const fs = require("fs");
+          const text = fs.existsSync("backend-test.log")
+            ? fs.readFileSync("backend-test.log", "utf-8").split(/\r?\n/).slice(-120).join("\n")
+            : "backend-test.log was not created";
+          const message = text
+            .slice(-6000)
+            .replace(/%/g, "%25")
+            .replace(/\r/g, "%0D")
+            .replace(/\n/g, "%0A");
+          console.log(`::error title=Backend npm test failure::${message}`);
+          NODE
+      - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: backend-test-log
