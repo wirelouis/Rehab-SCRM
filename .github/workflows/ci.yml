@@ -42,7 +42,16 @@ jobs:
       - run: npm ci
       - run: npm audit --audit-level=high
       - run: npm run lint
-      - run: npm test
+      - name: Run npm test
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee backend-test.log
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-log
+          path: backend/backend-test.log
+          retention-days: 7
 
   format:
     name: Prettier check
