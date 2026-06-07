@@ -54,12 +54,24 @@ jobs:
           const text = fs.existsSync("backend-test.log")
             ? fs.readFileSync("backend-test.log", "utf-8")
             : "backend-test.log was not created";
+          const lines = text.split(/\r?\n/);
+          const failureIndexes = lines
+            .map((line, index) => (/^not ok\b/.test(line) ? index : -1))
+            .filter((index) => index >= 0);
+          const summaryIndex = lines.findIndex((line) => /^# tests\b/.test(line));
+          const snippets = failureIndexes.length
+            ? failureIndexes.map((index) => lines.slice(Math.max(0, index - 8), index + 80).join("\n"))
+            : [text.slice(-6000)];
+          if (summaryIndex >= 0) snippets.push(lines.slice(summaryIndex, summaryIndex + 8).join("\n"));
+          const failureText = snippets.join("\n\n---\n\n");
           const message = text
-            .slice(-20000)
+            ? failureText.slice(-12000)
+            : "backend-test.log was empty";
+          const escaped = message
             .replace(/%/g, "%25")
             .replace(/\r/g, "%0D")
             .replace(/\n/g, "%0A");
-          console.log(`::error title=Backend npm test failure::${message}`);
+          console.log(`::error title=Backend npm test failure::${escaped}`);
           NODE
       - if: failure()
         uses: actions/upload-artifact@v4
