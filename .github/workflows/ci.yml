@@ -73,12 +73,6 @@ jobs:
             .replace(/\n/g, "%0A");
           console.log(`::error title=Backend npm test failure::${escaped}`);
           NODE
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: backend-test-log
-          path: backend/backend-test.log
-          retention-days: 7
 
   format:
     name: Prettier check

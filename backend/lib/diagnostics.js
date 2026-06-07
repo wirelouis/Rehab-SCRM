@@ -30,7 +30,7 @@ function maskDiagnosticText(value) {
     )
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [secret]")
     .replace(/[A-Za-z]:[\\/][^\r\n"'<>]+/g, "[path]")
-    .replace(/(^|[\s(])\/(?:app|data|etc|home|mnt|opt|root|srv|tmp|usr|var|Users)(?:\/[^\s"'<>)]*)+/g, "$1[path]");
+    .replace(/(^|[\s("'])\/(?:app|data|etc|home|mnt|opt|root|srv|tmp|usr|var|Users)(?:\/[^\s"'<>)]*)+/g, "$1[path]");
 }
 
 function readTailLines(file, maxBytes = 256 * 1024) {
