@@ -130,6 +130,9 @@ function validateExtractedTree(stagingDir, currentDir = stagingDir) {
   for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
     const fullPath = path.join(currentDir, entry.name);
     const relative = assertStagingChild(stagingDir, fullPath);
+    if (entry.isSymbolicLink()) {
+      throw restoreError(`备份包包含不支持的符号链接：${relative}`);
+    }
     const stat = fs.lstatSync(fullPath);
     if (stat.isSymbolicLink()) {
       throw restoreError(`备份包包含不支持的符号链接：${relative}`);

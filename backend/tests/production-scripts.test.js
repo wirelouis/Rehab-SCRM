@@ -411,7 +411,8 @@ test("restore extracted tree validation accepts regular workspace and snapshot f
 test("restore extracted tree validation rejects symbolic links", { skip: process.platform === "win32" }, () => {
   const dir = makeTempDir("rehab-restore-tree-symlink-");
   fs.mkdirSync(path.join(dir, "workspace"), { recursive: true });
-  fs.symlinkSync("/etc/passwd", path.join(dir, "workspace", "passwd-link"));
+  fs.writeFileSync(path.join(dir, "target.txt"), "target");
+  fs.symlinkSync(path.join(dir, "target.txt"), path.join(dir, "workspace", "passwd-link"));
 
   try {
     assert.throws(() => validateExtractedTree(dir), /符号链接/);
