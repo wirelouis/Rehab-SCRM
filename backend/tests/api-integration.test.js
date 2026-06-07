@@ -14,6 +14,7 @@ let port;
 let aiPort;
 let dataDir;
 let lastAiRequest;
+let appServerOutput = { stdout: "", stderr: "" };
 
 function request(method, urlPath, { cookie, body, rawBody, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
@@ -82,9 +83,30 @@ async function waitForReady() {
     } catch {
       /* still booting */
     }
+    if (appServer && (appServer.exitCode !== null || appServer.signalCode !== null)) break;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  throw new Error("backend never became ready");
+  throw new Error(`backend never became ready\n${formatProcessOutput(appServer, appServerOutput)}`);
+}
+
+function captureProcessOutput(proc, output) {
+  proc.stdout?.on("data", (chunk) => {
+    output.stdout = `${output.stdout}${chunk}`.slice(-4000);
+  });
+  proc.stderr?.on("data", (chunk) => {
+    output.stderr = `${output.stderr}${chunk}`.slice(-4000);
+  });
+}
+
+function formatProcessOutput(proc, output) {
+  const state = proc ? `exitCode=${proc.exitCode ?? "running"} signal=${proc.signalCode ?? "none"}` : "not started";
+  return [
+    `server state: ${state}`,
+    output.stdout ? `stdout:\n${output.stdout.trimEnd()}` : "",
+    output.stderr ? `stderr:\n${output.stderr.trimEnd()}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 function addDays(dateString, amount) {
@@ -173,6 +195,7 @@ test.before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "rehab-api-test-"));
   writeTestWorkspace(dataDir);
   port = 15000 + Math.floor(Math.random() * 1000);
+  appServerOutput = { stdout: "", stderr: "" };
   appServer = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
     env: {
       ...process.env,
@@ -190,6 +213,7 @@ test.before(async () => {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  captureProcessOutput(appServer, appServerOutput);
   await waitForReady();
 });
 

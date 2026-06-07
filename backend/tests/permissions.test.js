@@ -12,6 +12,7 @@ const { TEST_ACCOUNTS, writeTestWorkspace } = require("./helpers/testWorkspace")
 let server;
 let port;
 let dataDir;
+let serverOutput = { stdout: "", stderr: "" };
 
 function request(method, urlPath, { token, body } = {}) {
   return new Promise((resolve, reject) => {
@@ -62,9 +63,30 @@ async function waitForReady() {
     } catch {
       /* still booting */
     }
+    if (server && (server.exitCode !== null || server.signalCode !== null)) break;
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error("backend never became ready");
+  throw new Error(`backend never became ready\n${formatProcessOutput(server, serverOutput)}`);
+}
+
+function captureProcessOutput(proc, output) {
+  proc.stdout?.on("data", (chunk) => {
+    output.stdout = `${output.stdout}${chunk}`.slice(-4000);
+  });
+  proc.stderr?.on("data", (chunk) => {
+    output.stderr = `${output.stderr}${chunk}`.slice(-4000);
+  });
+}
+
+function formatProcessOutput(proc, output) {
+  const state = proc ? `exitCode=${proc.exitCode ?? "running"} signal=${proc.signalCode ?? "none"}` : "not started";
+  return [
+    `server state: ${state}`,
+    output.stdout ? `stdout:\n${output.stdout.trimEnd()}` : "",
+    output.stderr ? `stderr:\n${output.stderr.trimEnd()}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 test.before(async () => {
@@ -179,6 +201,7 @@ test.before(async () => {
   // 实际上 backend/data 在 .gitignore 之外的 workspace.json 是种子数据，启动时会自动重建。
   // 这里我们用单独的 PORT，并在测试结束后 kill。
   port = 4040 + Math.floor(Math.random() * 200);
+  serverOutput = { stdout: "", stderr: "" };
   server = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
     env: {
       ...process.env,
@@ -194,6 +217,7 @@ test.before(async () => {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  captureProcessOutput(server, serverOutput);
   await waitForReady();
 });
 

@@ -7,9 +7,10 @@ const fs = require("fs");
 const os = require("os");
 const { TEST_ACCOUNTS, writeTestWorkspace } = require("./helpers/testWorkspace");
 
-const BASE_URL = "http://127.0.0.1:13031";
 let serverProc;
 let dataDir;
+let baseUrl;
+let serverOutput = { stdout: "", stderr: "" };
 
 function stopProcess(proc) {
   return new Promise((resolve) => {
@@ -18,6 +19,41 @@ function stopProcess(proc) {
     proc.kill("SIGTERM");
     setTimeout(resolve, 1000);
   });
+}
+
+async function waitForReady() {
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    try {
+      const res = await request("GET", "/ready");
+      if (res.status === 200) return;
+    } catch {
+      /* still booting */
+    }
+    if (serverProc && (serverProc.exitCode !== null || serverProc.signalCode !== null)) break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`backend never became ready\n${formatProcessOutput(serverProc, serverOutput)}`);
+}
+
+function captureProcessOutput(proc, output) {
+  proc.stdout?.on("data", (chunk) => {
+    output.stdout = `${output.stdout}${chunk}`.slice(-4000);
+  });
+  proc.stderr?.on("data", (chunk) => {
+    output.stderr = `${output.stderr}${chunk}`.slice(-4000);
+  });
+}
+
+function formatProcessOutput(proc, output) {
+  const state = proc ? `exitCode=${proc.exitCode ?? "running"} signal=${proc.signalCode ?? "none"}` : "not started";
+  return [
+    `server state: ${state}`,
+    output.stdout ? `stdout:\n${output.stdout.trimEnd()}` : "",
+    output.stderr ? `stderr:\n${output.stderr.trimEnd()}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 // 启动测试服务器
@@ -44,18 +80,28 @@ test.before(async () => {
   } catch {}
 
   writeTestWorkspace(dataDir);
+  const port = 13031 + Math.floor(Math.random() * 1000);
+  baseUrl = `http://127.0.0.1:${port}`;
 
   const env = {
     ...process.env,
-    PORT: "13031",
+    PORT: String(port),
+    HOST: "127.0.0.1",
     NODE_ENV: "test",
+    LOG_LEVEL: "error",
+    LOG_TO_FILE: "0",
     DATA_DIR: dataDir,
     DB_FILE: path.join(dataDir, "workspace.db"),
     SQLITE_DUAL_WRITE: "true",
     SQLITE_PRIMARY_READ: "true",
   };
-  serverProc = spawn("node", [path.join(__dirname, "..", "server.js")], { env });
-  await new Promise((resolve) => setTimeout(resolve, 2000));
+  serverOutput = { stdout: "", stderr: "" };
+  serverProc = spawn(process.execPath, [path.join(__dirname, "..", "server.js")], {
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  captureProcessOutput(serverProc, serverOutput);
+  await waitForReady();
 });
 
 test.after(async () => {
@@ -76,7 +122,7 @@ function request(method, path, body, cookie) {
       headers: { "Content-Type": "application/json" },
     };
     if (cookie) opts.headers.Cookie = cookie;
-    const req = http.request(BASE_URL + path, opts, (res) => {
+    const req = http.request(baseUrl + path, opts, (res) => {
       let data = "";
       res.on("data", (chunk) => (data += chunk));
       res.on("end", () => {
