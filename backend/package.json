@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
-    "better-sqlite3": "^12.10.0"
+    "better-sqlite3": "^13.0.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
