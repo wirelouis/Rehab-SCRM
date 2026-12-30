@@ -216,16 +216,17 @@ jobs:
           docker load -i images.tar
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          # Publish the tested platform directly, without a multi-manifest index.
           for service in frontend backend; do
             image="$registry-$service:sha-$GITHUB_SHA"
             docker tag "tested-$service:$GITHUB_SHA" "$image"
-            docker push "$image"
+            docker push --platform linux/amd64 "$image"
           done
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           for service in frontend backend; do
             repo="$registry-$service"
             docker tag "$repo:sha-$GITHUB_SHA" "$repo:latest"
-            docker push "$repo:latest"
+            docker push --platform linux/amd64 "$repo:latest"
             digest=$(docker buildx imagetools inspect "$repo:sha-$GITHUB_SHA" | awk '/^Digest:/ {print $2}')
             [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
             test "$digest" = "$(docker buildx imagetools inspect "$repo:latest" | awk '/^Digest:/ {print $2}')"
