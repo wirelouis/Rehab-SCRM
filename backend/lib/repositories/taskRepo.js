@@ -110,13 +110,27 @@ function findAll(filters = {}) {
   return rows.map(mapRow);
 }
 
-function findPage(filters = {}, page, pageSize) {
+function findPage(filters = {}, page, pageSize, focus) {
   const db = getDb();
-  const { page: p, pageSize: ps, offset } = pageParams(page, pageSize);
+  let { page: p, pageSize: ps, offset } = pageParams(page, pageSize);
   const { where, params } = buildWhere(filters);
+  const order = "due_date ASC, created_at DESC, id ASC";
+  if (focus) {
+    const target = db
+      .prepare(
+        `SELECT position FROM (
+      SELECT id, ROW_NUMBER() OVER (ORDER BY ${order}) AS position FROM tasks WHERE ${where}
+    ) WHERE id = ?`
+      )
+      .get(...params, focus);
+    if (target) {
+      p = Math.ceil(target.position / ps);
+      offset = (p - 1) * ps;
+    }
+  }
   const total = db.prepare(`SELECT COUNT(*) AS count FROM tasks WHERE ${where}`).get(...params).count;
   const rows = db
-    .prepare(`SELECT * FROM tasks WHERE ${where} ORDER BY due_date ASC, created_at DESC LIMIT ? OFFSET ?`)
+    .prepare(`SELECT * FROM tasks WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
     .all(...params, ps, offset);
   return { items: rows.map(mapRow), total, page: p, pageSize: ps };
 }

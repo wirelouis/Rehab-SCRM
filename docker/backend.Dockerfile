@@ -1,4 +1,4 @@
-FROM node:20-bookworm-slim AS deps
+FROM node:24-bookworm-slim AS deps
 
 WORKDIR /app
 
@@ -9,7 +9,11 @@ RUN apt-get update \
 COPY backend/package.json backend/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 
-FROM node:20-bookworm-slim AS runner
+FROM node:24-bookworm-slim AS runner
+
+ARG VCS_REF
+LABEL org.opencontainers.image.source="https://github.com/wirelouis/Rehab-SCRM" \
+      org.opencontainers.image.revision="$VCS_REF"
 
 WORKDIR /app
 

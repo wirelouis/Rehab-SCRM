@@ -59,13 +59,7 @@ export default {
         danger: "hsl(var(--danger))",
         info: "hsl(var(--info))",
       },
-      borderRadius: {
-        lg: "1rem",
-        md: "0.75rem",
-        sm: "0.5rem",
-        xl: "1.25rem",
-        "2xl": "1.5rem",
-      },
+      borderRadius: { lg: "5px", md: "5px", sm: "4px", xl: "6px", "2xl": "6px" },
       keyframes: {
         "accordion-down": {
           from: { height: "0" },

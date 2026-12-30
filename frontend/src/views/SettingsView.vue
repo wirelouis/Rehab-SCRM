@@ -49,12 +49,13 @@ const settingsAccess = computed(() =>
     hasSyncManage: can("sync.manage"),
   })
 );
-const canViewOps = computed(() => settingsAccess.value.canViewOps);
+const standalone = Boolean(document.querySelector("meta[name=rehab-standalone]"));
+const canViewOps = computed(() => !standalone && settingsAccess.value.canViewOps);
 const canViewSettings = computed(() => settingsAccess.value.canViewSettings);
 const canManageSync = computed(() => settingsAccess.value.canManageSync);
-const canViewBackupControls = computed(() => settingsAccess.value.canViewBackupControls);
+const canViewBackupControls = computed(() => !standalone && settingsAccess.value.canViewBackupControls);
 const canViewAudit = computed(() => settingsAccess.value.canViewAudit);
-const canViewDangerZone = computed(() => settingsAccess.value.canViewDangerZone);
+const canViewDangerZone = computed(() => !standalone && settingsAccess.value.canViewDangerZone);
 const settingsSubtitle = computed(() => {
   if (!canViewSettings.value && canManageSync.value) return "门店信息";
   if (!canViewSettings.value) return "部署与运维状态";
@@ -536,7 +537,7 @@ function resetData() {
           </p>
         </div>
         <Pill :tone="workspace.sync.backendConnected ? 'ok' : 'slate'">
-          {{ workspace.sync.backendConnected ? "备份服务已连接" : "备份服务未连接" }}
+          {{ standalone ? "本机工作区" : workspace.sync.backendConnected ? "服务已连接" : "服务未连接" }}
         </Pill>
       </div>
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
@@ -563,7 +564,7 @@ function resetData() {
           <div class="mt-0.5 font-medium">{{ workspace.sync.backendConnected ? "已连接" : "未连接" }}</div>
         </div>
         <div class="rounded-lg bg-muted/40 px-3 py-2">
-          <div class="text-muted-foreground">最近备份/恢复</div>
+          <div class="text-muted-foreground">最近同步</div>
           <div class="mt-0.5 font-medium">{{ formatDateTime(workspace.sync.lastSyncedAt) }}</div>
         </div>
         <div class="rounded-lg bg-muted/40 px-3 py-2">

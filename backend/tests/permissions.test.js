@@ -408,6 +408,13 @@ test("therapist granular lists are scoped to assigned data", async () => {
     ["customer-owned"]
   );
 
+  const { body } = await request("GET", "/workspace/overview", { token });
+  assert.deepEqual(
+    body.directory.customers.map((c) => c.id),
+    ["customer-owned"]
+  );
+  for (const user of body.directory.members)
+    assert.deepEqual(Object.keys(user).sort(), ["id", "name", "role", "title"]);
   const tasks = await request("GET", "/tasks?page=1&pageSize=20", { token });
   assert.equal(tasks.status, 200);
   assert.deepEqual(
@@ -461,6 +468,8 @@ test("removed customer and task read permissions block granular reads", async ()
 
   const operationsCustomers = await request("GET", "/customers?page=1&pageSize=20", { token: operationsToken });
   assert.equal(operationsCustomers.status, 403);
+  const scoped = await request("GET", "/workspace/overview", { token: operationsToken });
+  assert.deepEqual(scoped.body.directory.customers, []);
   const operationsCustomerDetail = await request("GET", "/customers/customer-owned", { token: operationsToken });
   assert.equal(operationsCustomerDetail.status, 403);
 

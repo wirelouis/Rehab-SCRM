@@ -247,6 +247,10 @@ async function mockBackend(page: Page) {
       body: JSON.stringify({ user: OWNER }),
     });
   });
+  await page.route("**/auth/logout", (route) => {
+    sessionValid = false;
+    return route.fulfill({ json: { ok: true } });
+  });
   await page.route("**/auth/session", (route) =>
     route.fulfill(
       sessionValid
@@ -491,7 +495,7 @@ test("核心流程：登录 → 新建客户 → 加跟进 → 完成任务", as
 
   // 进入工作台
   await expect(page).toHaveURL(/#\/dashboard/);
-  await expect(page.getByText("已创建任务")).toBeVisible();
+  await expect(page.getByRole("button", { name: "任务创建，已完成，查看" })).toBeVisible();
   await expect(page.getByText("创建第一条任务")).toHaveCount(0);
 
   // 2. 新建客户
@@ -526,7 +530,7 @@ test("核心流程：登录 → 新建客户 → 加跟进 → 完成任务", as
   // 该任务完成后离开「今日待处理」列表，并同步刷新各 tab 计数
   await expect(page.getByText("当前筛选下没有任务")).toBeVisible();
   await expect(page.getByRole("button", { name: /今日待处理\s*0/ })).toBeVisible();
-  await expect(page.getByRole("button", { name: /本周待处理\s*0/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /未来 7 天（含今天）\s*0/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /已完成\s*1/ })).toBeVisible();
   await page.getByRole("button", { name: /已完成\s*1/ }).click();
   await expect(page.getByText("种子任务-待完成")).toBeVisible();
@@ -547,4 +551,22 @@ test("直接打开不在当前列表页的客户详情会兜底加载", async ({
 
   await page.goto("/#/customers/c-extra-25");
   await expect(page.getByRole("heading", { name: "分页外客户 25", level: 1 })).toBeVisible();
+});
+
+test("退出登录会结束服务端会话，刷新后仍需登录", async ({ page }) => {
+  await mockBackend(page);
+  await page.goto("/");
+  await page.fill("#login-api", "http://localhost:5173");
+  await page.fill("#login-account", "e2e-owner");
+  await page.fill("#login-password", "e2e-owner-password");
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(/#\/dashboard/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText("首次配置引导")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.getByRole("button", { name: "打开导航菜单" }).click();
+  await page.getByRole("button", { name: "退出登录" }).click();
+  await expect(page).toHaveURL(/#\/login/);
+  await page.reload();
+  await expect(page.locator("#login-account")).toBeVisible();
 });

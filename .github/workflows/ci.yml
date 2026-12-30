@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   frontend:
     name: Frontend (lint, test, build)
@@ -153,7 +156,8 @@ jobs:
       - run: npm run prepare:prod
       - run: npm run doctor:prod
       - run: docker compose --env-file .env config --quiet
-      - run: docker compose build
+      - run: docker compose -f docker-compose.yml -f docker-compose.images.yml config --quiet
+      - run: docker compose build --build-arg "VCS_REF=$GITHUB_SHA"
       - name: Initialize temporary admin
         run: |
           docker compose run --rm --no-deps \
@@ -170,7 +174,59 @@ jobs:
           SMOKE_ACCOUNT: owner
           SMOKE_PASSWORD: replace-with-a-strong-password
         run: npm run smoke:prod
+      - name: Export the tested images without container data
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-images]')
+        run: |
+          for service in frontend backend; do
+            docker tag "$(docker compose images -q "$service")" "tested-$service:$GITHUB_SHA"
+          done
+          docker save -o "$RUNNER_TEMP/images.tar" "tested-frontend:$GITHUB_SHA" "tested-backend:$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-images]')
+        with:
+          name: tested-images-${{ github.sha }}
+          path: ${{ runner.temp }}/images.tar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
       - if: always()
         run: docker compose logs --no-color --tail=100
       - if: always()
         run: docker compose down -v
+
+  publish-images:
+    name: Publish verified images to GHCR
+    needs: [frontend, backend, format, e2e, production-validation]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-images]')
+    runs-on: ubuntu-latest
+    concurrency: ghcr-release
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-images-${{ github.sha }}
+      - name: Publish both revisions before advancing latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          docker load -i images.tar
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for service in frontend backend; do
+            image="$registry-$service:sha-$GITHUB_SHA"
+            docker tag "tested-$service:$GITHUB_SHA" "$image"
+            docker push "$image"
+          done
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          for service in frontend backend; do
+            repo="$registry-$service"
+            docker tag "$repo:sha-$GITHUB_SHA" "$repo:latest"
+            docker push "$repo:latest"
+            digest=$(docker buildx imagetools inspect "$repo:sha-$GITHUB_SHA" | awk '/^Digest:/ {print $2}')
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            test "$digest" = "$(docker buildx imagetools inspect "$repo:latest" | awk '/^Digest:/ {print $2}')"
+            echo "- $repo:latest → $digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          done

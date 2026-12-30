@@ -125,23 +125,20 @@ const statusSelectOptions = computed(() => [
   ...statusOptions.map((s) => ({ value: s, label: s })),
 ]);
 
-const monthStart = computed(() => today().slice(0, 7));
-const newThisMonth = computed(() =>
-  workspace.sync.backendConnected
-    ? workspace.customerOverview.recentTrend
-        .filter((bucket) => bucket.date.startsWith(monthStart.value))
-        .reduce((sum, bucket) => sum + bucket.value, 0)
-    : workspace.customers.filter((c) => (c.lastVisit || "").startsWith(monthStart.value)).length
+const contactedRecently = computed(() =>
+  workspace.customerOverview.recentTrend.reduce((sum, bucket) => sum + bucket.value, 0)
 );
 const operationsOptions = computed(() => [
   { value: "", label: "暂不指定" },
-  ...workspace.users
+  ...workspace.teamMembers
     .filter((user) => user.role === "operations" || user.role === "owner")
     .map((user) => ({ value: user.id, label: user.name })),
 ]);
 const therapistOptions = computed(() => [
   { value: "", label: "暂不指定" },
-  ...workspace.users.filter((user) => user.role === "therapist").map((user) => ({ value: user.id, label: user.name })),
+  ...workspace.teamMembers
+    .filter((user) => user.role === "therapist")
+    .map((user) => ({ value: user.id, label: user.name })),
 ]);
 
 function previousPage() {
@@ -156,10 +153,10 @@ function nextPage() {
 const drawerOpen = ref(false);
 const form = reactive({
   name: "",
-  gender: "女",
-  age: 30,
+  gender: "",
+  age: "",
   phone: "",
-  source: "门店转介绍",
+  source: "",
   stage: "初诊建档" as Stage,
   status: "待跟进" as Status,
   riskLevel: 2,
@@ -175,10 +172,10 @@ const form = reactive({
 function resetForm() {
   Object.assign(form, {
     name: "",
-    gender: "女",
-    age: 30,
+    gender: "",
+    age: "",
     phone: "",
-    source: "门店转介绍",
+    source: "",
     stage: "初诊建档" as Stage,
     status: "待跟进" as Status,
     riskLevel: 2,
@@ -206,8 +203,8 @@ async function submitNew() {
     .split(/[,，\s]+/)
     .map((t) => t.trim())
     .filter(Boolean);
-  const operationsOwnerId = workspace.userById(form.operationsOwnerId) ? form.operationsOwnerId : "";
-  const therapistId = workspace.userById(form.therapistId) ? form.therapistId : "";
+  const operationsOwnerId = form.operationsOwnerId;
+  const therapistId = form.therapistId;
   try {
     await workspace.addCustomer({
       name: form.name.trim(),
@@ -232,8 +229,8 @@ async function submitNew() {
       renewalIntent: "未评估",
       riskReason: "",
       lastVisit: today(),
-      adherence: "中",
-      intentScore: 60,
+      adherence: "",
+      intentScore: 0,
       summary: "",
       memberMessage: "",
       teamPlan: "",
@@ -266,7 +263,6 @@ function nextAction(c: (typeof workspace.customers)[number]) {
 }
 
 onMounted(() => {
-  if (workspace.sync.backendConnected) void workspace.loadUsersFromBackend({ page: 1, pageSize: 100 });
   if (route.query.action === "new") openNew();
 });
 </script>
@@ -292,15 +288,15 @@ onMounted(() => {
         </div>
         <div>
           <div class="text-xs text-muted-foreground">高风险客户</div>
-          <div class="mt-1 font-medium">{{ workspace.customerOverview.highRiskCount }} 位需要明确处理动作</div>
+          <div class="mt-1 font-medium">{{ workspace.customerOverview.highRiskCount }} 位</div>
         </div>
         <div>
           <div class="text-xs text-muted-foreground">可能续费客户</div>
-          <div class="mt-1 font-medium">{{ workspace.customerOverview.renewalCount }} 位适合主动沟通</div>
+          <div class="mt-1 font-medium">{{ workspace.customerOverview.renewalCount }} 位</div>
         </div>
         <div>
-          <div class="text-xs text-muted-foreground">本月有到访记录</div>
-          <div class="mt-1 font-medium">{{ newThisMonth }} 位</div>
+          <div class="text-xs text-muted-foreground">近 30 天建档或跟进</div>
+          <div class="mt-1 font-medium">{{ contactedRecently }} 位</div>
         </div>
       </div>
     </Card>
@@ -319,7 +315,7 @@ onMounted(() => {
     <Card class="overflow-hidden p-0">
       <div v-if="displayCustomers.length === 0" class="p-8">
         <EmptyState
-          :title="isInitialEmpty ? '还没有真实客户' : '没有匹配的客户'"
+          :title="isInitialEmpty ? '还没有客户档案' : '没有匹配的客户'"
           :description="
             isInitialEmpty
               ? '创建第一个客户后，团队就可以记录跟进、安排任务和追踪阶段。'
@@ -332,7 +328,7 @@ onMounted(() => {
         </EmptyState>
       </div>
       <div v-else class="overflow-x-auto">
-        <table class="w-full min-w-[860px] text-sm">
+        <table class="responsive-list w-full min-w-[860px] text-sm">
           <caption class="sr-only">
             客户列表，单击行进入详情
           </caption>
@@ -360,29 +356,33 @@ onMounted(() => {
               @keydown.enter="gotoDetail(c.id)"
               @keydown.space.prevent="gotoDetail(c.id)"
             >
-              <td class="px-4 py-3.5 align-top">
+              <td data-field="客户" class="px-4 py-3.5 align-top">
                 <div class="font-medium text-foreground">{{ c.name }}</div>
                 <div class="mt-1 text-xs text-muted-foreground leading-relaxed">
-                  {{ c.gender }} · {{ c.age }}岁 · {{ sanitizePhone(c.phone, maskPhone) }}
+                  {{
+                    [c.gender, c.age ? c.age + "岁" : "", sanitizePhone(c.phone, maskPhone)].filter(Boolean).join(" · ")
+                  }}
                 </div>
               </td>
-              <td class="px-4 py-3.5 align-top">
+              <td data-field="阶段" class="px-4 py-3.5 align-top">
                 <Pill tone="info">{{ c.stage }}</Pill>
               </td>
-              <td class="px-4 py-3.5 align-top">
+              <td data-field="状态" class="px-4 py-3.5 align-top">
                 <Pill :tone="statusTone(c.status) as any">{{ c.status }}</Pill>
               </td>
-              <td class="px-4 py-3.5 align-top">
+              <td data-field="风险" class="px-4 py-3.5 align-top">
                 <Pill :tone="riskTone(c.riskLevel)">{{ riskLabel(c.riskLevel) }}</Pill>
               </td>
-              <td class="px-4 py-3.5 align-top">
+              <td data-field="负责人" class="px-4 py-3.5 align-top">
                 <div class="space-y-1 text-xs text-muted-foreground">
                   <div>运营：{{ userName(c.operationsOwnerId) }}</div>
                   <div>治疗师：{{ userName(c.therapistId) }}</div>
                 </div>
               </td>
-              <td class="px-4 py-3.5 align-top text-xs font-medium text-foreground">{{ nextAction(c) }}</td>
-              <td class="px-4 py-3.5 align-top text-xs text-muted-foreground">
+              <td data-field="下一步" class="px-4 py-3.5 align-top text-xs font-medium text-foreground">
+                {{ nextAction(c) }}
+              </td>
+              <td data-field="最近记录" class="px-4 py-3.5 align-top text-xs text-muted-foreground">
                 {{ c.followups[0]?.summary || c.issue || "未记录" }}
               </td>
             </tr>
@@ -421,6 +421,7 @@ onMounted(() => {
             <Label>性别</Label>
             <Select
               v-model="form.gender"
+              placeholder="请选择"
               :options="[
                 { value: '女', label: '女' },
                 { value: '男', label: '男' },

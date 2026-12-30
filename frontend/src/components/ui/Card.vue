@@ -17,7 +17,7 @@ const props = withDefaults(
 
 const classes = computed(() =>
   cn(
-    "rounded-2xl border border-border bg-card text-card-foreground transition-colors duration-normal",
+    "min-w-0 shadow-[var(--shadow-card)] rounded-2xl border border-border bg-card text-card-foreground transition-colors duration-normal",
     props.hover && "hover:border-foreground/10",
     props.interactive && "cursor-pointer hover:border-foreground/20",
     props.class

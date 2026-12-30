@@ -1,5 +1,5 @@
 # ── Stage 1: build ────────────────────────────────────────────────
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 WORKDIR /app
 
@@ -11,6 +11,10 @@ RUN npm run build
 
 # ── Stage 2: serve via nginx ──────────────────────────────────────
 FROM nginxinc/nginx-unprivileged:1.27-alpine AS runner
+
+ARG VCS_REF
+LABEL org.opencontainers.image.source="https://github.com/wirelouis/Rehab-SCRM" \
+      org.opencontainers.image.revision="$VCS_REF"
 
 USER root
 RUN rm /etc/nginx/conf.d/default.conf

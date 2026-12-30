@@ -199,6 +199,7 @@ async function handleCreate() {
     createSheetOpen.value = false;
     resetCreateForm();
     await reloadFirstPage();
+    await workspace.loadOverviewFromBackend();
   } catch (err) {
     ui.flash(err instanceof Error ? err.message : "创建失败", "danger");
   } finally {
@@ -224,6 +225,7 @@ async function handleDelete() {
     ui.flash("用户已删除", "success");
     showDeleteDialog.value = false;
     deletingUser.value = null;
+    await workspace.loadOverviewFromBackend();
     await loadUsers();
     if (users.value.length === 0 && currentPage.value > 1) {
       await changePage(currentPage.value - 1);
@@ -291,14 +293,14 @@ onMounted(() => {
         <h1 class="text-2xl font-light tracking-tight">用户管理</h1>
         <p class="mt-1 text-sm text-muted-foreground">管理系统用户账号、角色和权限</p>
       </div>
-      <Button @click="openCreateSheet">
+      <Button variant="brand" @click="openCreateSheet">
         <UserPlus class="h-4 w-4" />
         创建用户
       </Button>
     </div>
 
     <!-- 用户列表 -->
-    <Card class="p-6">
+    <Card class="p-4 sm:p-6">
       <form class="mb-4 grid gap-3 md:grid-cols-[1fr_180px_auto]" @submit.prevent="reloadFirstPage">
         <Input v-model="searchKeyword" placeholder="搜索账号、姓名或岗位称呼" />
         <select
@@ -311,7 +313,7 @@ onMounted(() => {
           <option value="operations">{{ roleMeta.operations.label }}</option>
           <option value="therapist">{{ roleMeta.therapist.label }}</option>
         </select>
-        <Button type="submit" :disabled="loading">
+        <Button variant="outline" type="submit" :disabled="loading">
           <Search class="h-4 w-4" />
           搜索
         </Button>
@@ -324,7 +326,7 @@ onMounted(() => {
         </EmptyState>
       </div>
       <div v-else class="overflow-x-auto">
-        <table class="w-full">
+        <table class="responsive-list w-full">
           <thead>
             <tr class="border-b border-border text-left text-sm font-medium text-muted-foreground">
               <th class="pb-3">账号</th>
@@ -340,13 +342,13 @@ onMounted(() => {
               :key="user.id"
               class="border-b border-border last:border-0 hover:bg-muted/30 transition-colors duration-normal"
             >
-              <td class="py-3 font-mono text-sm">{{ user.account }}</td>
-              <td class="py-3">{{ user.name }}</td>
-              <td class="py-3 text-sm text-muted-foreground">{{ user.title || "-" }}</td>
-              <td class="py-3">
+              <td data-field="账号" class="py-3 font-mono text-sm">{{ user.account }}</td>
+              <td data-field="姓名" class="py-3">{{ user.name }}</td>
+              <td data-field="岗位" class="py-3 text-sm text-muted-foreground">{{ user.title || "-" }}</td>
+              <td data-field="角色" class="py-3">
                 <Pill :tone="roleTone(user.role)">{{ roleMeta[user.role]?.label }}</Pill>
               </td>
-              <td class="py-3 text-right">
+              <td data-field="" class="py-3 text-right">
                 <div class="flex justify-end gap-2">
                   <Button variant="ghost" size="sm" @click="openPasswordDialog(user)">
                     <Key class="h-3.5 w-3.5" />
@@ -367,10 +369,10 @@ onMounted(() => {
         class="mt-4 flex flex-col gap-3 border-t border-border pt-4 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between"
       >
         <div>显示 {{ pageStart }}-{{ pageEnd }} / 共 {{ totalUsers }} 个用户</div>
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 max-sm:justify-between max-sm:[&>button]:px-1">
           <select
             :value="pageSize"
-            class="h-9 rounded-lg border border-border bg-card px-2 text-sm text-foreground transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+            class="h-9 max-sm:w-full rounded-lg border border-border bg-card px-2 text-sm text-foreground transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
             @change="changePageSize"
           >
             <option :value="10">10 条/页</option>

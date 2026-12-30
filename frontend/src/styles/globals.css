@@ -1,176 +1,74 @@
-/* 引入字体 - Inter (英文) + Noto Sans SC (中文) */
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@200;300;400;500;600&family=Noto+Sans+SC:wght@200;300;400;500;600;700&display=swap");
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   :root {
-    /* 极简黑白灰配色 - Claude 风格 */
     --background: 0 0% 100%;
-    --foreground: 0 0% 12%;
-
+    --foreground: 0 0% 7%;
     --card: 0 0% 100%;
-    --card-foreground: 0 0% 12%;
-
-    --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 12%;
-
-    --primary: 0 0% 12%;
-    --primary-foreground: 0 0% 98%;
-
+    --card-foreground: var(--foreground);
+    --popover: var(--card);
+    --popover-foreground: var(--foreground);
+    --primary: var(--foreground);
+    --primary-foreground: var(--background);
     --secondary: 0 0% 97%;
-    --secondary-foreground: 0 0% 12%;
-
-    /* 极淡的灰色系统 */
-    --muted: 0 0% 98%;
-    --muted-foreground: 0 0% 45%;
-
-    --accent: 0 0% 97%;
-    --accent-foreground: 0 0% 12%;
-
-    --destructive: 0 70% 50%;
+    --secondary-foreground: var(--foreground);
+    --muted: 210 36% 96%;
+    --muted-foreground: 0 0% 40%;
+    --accent: 206 100% 95%;
+    --accent-foreground: var(--foreground);
+    --destructive: 2 64% 48%;
     --destructive-foreground: 0 0% 100%;
-
-    /* 极细的边框 */
-    --border: 0 0% 92%;
-    --input: 0 0% 90%;
-    --ring: 0 0% 20%;
-
-    /* 品牌色 - 只在关键时刻出现，降低饱和度 */
-    --brand: 200 60% 45%;
+    --border: 0 0% 87%;
+    --input: var(--border);
+    --ring: 205 82% 47%;
+    --brand: 205 82% 47%;
     --brand-foreground: 0 0% 100%;
-    --brand-soft: 200 30% 96%;
-
-    /* 功能色 - 低饱和度 */
-    --ok: 150 40% 45%;
-    --warn: 35 70% 55%;
-    --danger: 0 70% 50%;
-    --info: 200 50% 50%;
-
-    /* 圆角系统 */
-    --radius: 1rem;
+    --brand-soft: 206 100% 95%;
+    --ok: 165 61% 35%;
+    --warn: 35 70% 41%;
+    --danger: 2 64% 48%;
+    --info: 204 78% 39%;
+    --radius: 6px;
   }
-
   .dark {
-    --background: 0 0% 8%;
-    --foreground: 0 0% 95%;
-
-    --card: 0 0% 10%;
-    --card-foreground: 0 0% 95%;
-
-    --popover: 0 0% 10%;
-    --popover-foreground: 0 0% 95%;
-
-    --primary: 0 0% 95%;
-    --primary-foreground: 0 0% 12%;
-
-    --secondary: 0 0% 15%;
-    --secondary-foreground: 0 0% 95%;
-
-    --muted: 0 0% 15%;
-    --muted-foreground: 0 0% 55%;
-
-    --accent: 0 0% 15%;
-    --accent-foreground: 0 0% 95%;
-
-    --destructive: 0 70% 55%;
-    --destructive-foreground: 0 0% 100%;
-
-    --border: 0 0% 18%;
-    --input: 0 0% 18%;
-    --ring: 0 0% 80%;
-
-    --brand: 200 60% 50%;
-    --brand-foreground: 0 0% 10%;
-    --brand-soft: 200 30% 15%;
-
-    --ok: 150 40% 50%;
-    --warn: 35 70% 60%;
-    --danger: 0 70% 55%;
-    --info: 200 50% 55%;
+    --background: 236 26% 11%;
+    --foreground: 240 100% 98%;
+    --card: 240 21% 13%;
+    --card-foreground: var(--foreground);
+    --popover: var(--card);
+    --popover-foreground: var(--foreground);
+    --primary: var(--foreground);
+    --primary-foreground: var(--background);
+    --secondary: 240 20% 17%;
+    --secondary-foreground: var(--foreground);
+    --muted: 240 20% 17%;
+    --muted-foreground: 240 10% 70%;
+    --accent: 237 18% 23%;
+    --accent-foreground: var(--foreground);
+    --border: 240 15% 22%;
+    --input: 240 15% 30%;
+    --brand-soft: 213 48% 18%;
+    --ok: 165 60% 60%;
+    --warn: 35 75% 68%;
+    --danger: 2 72% 68%;
+    --info: 205 82% 70%;
   }
 }
-
 @layer base {
   * {
     @apply border-border;
   }
-  html,
   body {
-    @apply h-full;
-  }
-  body {
-    @apply bg-background text-foreground antialiased;
-    font-family:
-      "Inter",
-      "Noto Sans SC",
-      -apple-system,
-      BlinkMacSystemFont,
-      sans-serif;
-    font-size: 14px;
-    line-height: 1.6;
-    text-rendering: optimizeLegibility;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    font-feature-settings:
-      "kern" 1,
-      "liga" 1;
-    letter-spacing: -0.005em;
+    @apply antialiased;
+    background-attachment: fixed;
   }
   #app {
     @apply min-h-full;
   }
   button {
     @apply cursor-pointer;
-  }
-
-  /* 优化标题层级 - Light/Extralight + 大字号 */
-  h1 {
-    @apply text-foreground;
-    font-family:
-      "Noto Sans SC",
-      "Inter",
-      -apple-system,
-      sans-serif;
-    font-weight: 300;
-    letter-spacing: -0.03em;
-    line-height: 1.1;
-  }
-  h2 {
-    @apply text-foreground;
-    font-family:
-      "Noto Sans SC",
-      "Inter",
-      -apple-system,
-      sans-serif;
-    font-weight: 300;
-    letter-spacing: -0.025em;
-    line-height: 1.2;
-  }
-  h3 {
-    @apply text-foreground;
-    font-family:
-      "Noto Sans SC",
-      "Inter",
-      -apple-system,
-      sans-serif;
-    font-weight: 400;
-    letter-spacing: -0.015em;
-    line-height: 1.3;
-  }
-
-  /* 优化段落 */
-  p {
-    line-height: 1.7;
-    letter-spacing: -0.003em;
-  }
-
-  /* 优化小文本 */
-  .text-xs,
-  .text-sm {
-    letter-spacing: 0;
   }
 
   /* 优化滚动条 - 极简 */

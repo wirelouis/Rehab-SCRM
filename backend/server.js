@@ -433,6 +433,8 @@ function emptyCustomerOverview() {
     total: 0,
     highRiskCount: 0,
     renewalCount: 0,
+    interestedCount: 0,
+    unassessedCount: 0,
     focusCount: 0,
     followupDueCount: 0,
     treatmentDueCount: 0,
@@ -467,6 +469,8 @@ function customerOverview(session, user) {
         COUNT(*) AS total,
         COALESCE(SUM(CASE WHEN risk_level >= 4 THEN 1 ELSE 0 END), 0) AS highRiskCount,
         COALESCE(SUM(CASE WHEN status = '待续费' OR renewal_intent IN ('有意向', '高意向', '观望中') THEN 1 ELSE 0 END), 0) AS renewalCount,
+        COUNT(CASE WHEN renewal_intent IN ('有意向','高意向') THEN 1 END) AS interestedCount,
+        COUNT(CASE WHEN COALESCE(renewal_intent,'') IN ('','未评估') THEN 1 END) AS unassessedCount,
         COALESCE(SUM(CASE WHEN risk_level >= 4 OR status = '待续费' OR renewal_intent IN ('有意向', '高意向', '观望中') OR (next_followup_date IS NOT NULL AND next_followup_date != '' AND next_followup_date <= ?) OR (last_visit IS NOT NULL AND last_visit != '' AND last_visit <= ?) THEN 1 ELSE 0 END), 0) AS focusCount,
         COALESCE(SUM(CASE WHEN next_followup_date IS NOT NULL AND next_followup_date != '' AND next_followup_date <= ? THEN 1 ELSE 0 END), 0) AS followupDueCount,
         COALESCE(SUM(CASE WHEN next_treatment_date IS NOT NULL AND next_treatment_date != '' AND next_treatment_date <= ? THEN 1 ELSE 0 END), 0) AS treatmentDueCount,
@@ -524,6 +528,8 @@ function customerOverview(session, user) {
     total,
     highRiskCount,
     renewalCount: Number(row.renewalCount || 0),
+    interestedCount: row.interestedCount,
+    unassessedCount: row.unassessedCount,
     focusCount: Number(row.focusCount || 0),
     followupDueCount: Number(row.followupDueCount || 0),
     treatmentDueCount: Number(row.treatmentDueCount || 0),
@@ -568,7 +574,7 @@ function taskOverview(session, user) {
   const { getDb } = require("./lib/db");
   const db = getDb();
   const todayStr = today();
-  const weekEnd = addDays(todayStr, 7);
+  const weekEnd = addDays(todayStr, 6);
   const tomorrow = addDays(todayStr, 1);
   const { where, params, filters } = taskScopeWhere(session, user);
   const row = db
@@ -806,6 +812,20 @@ router.add("GET", "/workspace/onboarding", (ctx) => {
   sendJson(ctx.res, 200, { onboarding: getOnboarding() }, ctx.req);
 });
 
+// Keep display names independent of the current customer and user management pages.
+function workspaceDirectory(session, user) {
+  const db = require("./lib/db").getDb();
+  const { where, params } = customerScopeWhere(session, user);
+  const customers = canListCustomers(session, user)
+    ? db.prepare(`SELECT id,name FROM customers WHERE ${where} ORDER BY created_at DESC,id`).all(...params)
+    : [];
+  const members =
+    canListCustomers(session, user) || canListTasks(session, user) || hasPermission(user.id, "analytics.view")
+      ? db.prepare("SELECT id,name,title,role FROM users WHERE deleted_at IS NULL ORDER BY name,id").all()
+      : [];
+  return { customers, members };
+}
+
 router.add("GET", "/workspace/overview", (ctx) => {
   const session = requireAuth(ctx);
   if (!session) return;
@@ -815,6 +835,7 @@ router.add("GET", "/workspace/overview", (ctx) => {
     ctx.res,
     200,
     {
+      directory: workspaceDirectory(session, currentUser),
       customers: customerOverview(session, currentUser),
       tasks: taskOverview(session, currentUser),
     },
@@ -1187,7 +1208,10 @@ router.add("POST", "/customers/:id/followups", async (ctx) => {
   };
 
   const followups = [followup, ...(customer.followups || [])];
-  const updated = customerRepo.update(ctx.params.id, { followups, lastVisit: body.date });
+  const updated = customerRepo.update(ctx.params.id, {
+    followups,
+    lastVisit: customer.lastVisit > body.date ? customer.lastVisit : body.date,
+  });
   recordActivity({
     type: followup.type,
     customerId: ctx.params.id,
@@ -1239,7 +1263,7 @@ router.add("GET", "/tasks/counts", (ctx) => {
     200,
     {
       today: count({ status: "open", dueDate: todayStr }),
-      week: count({ status: "open", dueDateFrom: todayStr, dueDateTo: addDays(todayStr, 7) }),
+      week: count({ status: "open", dueDateFrom: todayStr, dueDateTo: addDays(todayStr, 6) }),
       overdue: count({ status: "open", dueBefore: todayStr }),
       all: count({ status: "open" }),
       done: count({ status: "done" }),
@@ -1277,7 +1301,7 @@ router.add("GET", "/tasks", (ctx) => {
   } else if (filter === "week") {
     filters.status = "open";
     filters.dueDateFrom = todayStr;
-    filters.dueDateTo = addDays(todayStr, 7);
+    filters.dueDateTo = addDays(todayStr, 6);
   } else if (filter === "overdue") {
     filters.status = "open";
     filters.dueBefore = todayStr;
@@ -1288,7 +1312,7 @@ router.add("GET", "/tasks", (ctx) => {
   }
 
   filters = scopeTaskFilters(filters, session, currentUser);
-  sendJson(ctx.res, 200, taskRepo.findPage(filters, q.get("page"), q.get("pageSize")), ctx.req);
+  sendJson(ctx.res, 200, taskRepo.findPage(filters, q.get("page"), q.get("pageSize"), q.get("focus")), ctx.req);
 });
 
 router.add("POST", "/tasks", async (ctx) => {
@@ -1454,7 +1478,12 @@ router.add("PATCH", "/customers/:id", async (ctx) => {
     return sendJson(ctx.res, 403, { error: "forbidden", message: "无权修改此客户" }, ctx.req);
   }
 
-  const updated = customerRepo.update(ctx.params.id, body);
+  // A changed qualitative assessment invalidates any previously imported numeric score.
+  const patch =
+    body.renewalIntent !== undefined && body.renewalIntent !== customer.renewalIntent && body.intentScore === undefined
+      ? { ...body, intentScore: null }
+      : body;
+  const updated = customerRepo.update(ctx.params.id, patch);
   recordActivity({
     type: "客户资料更新",
     customerId: ctx.params.id,
@@ -1806,7 +1835,7 @@ router.add("GET", "/audit", (ctx) => {
 });
 
 // ─── Startup ───
-async function boot() {
+async function initialize() {
   // 1. 初始化数据库和运行迁移
   const db = require("./lib/db");
   const migrations = require("./lib/migrations");
@@ -1830,9 +1859,11 @@ async function boot() {
   refreshWorkspaceMirror();
   log("info", "Workspace loaded from SQLite and JSON mirror refreshed");
 
-  const server = http.createServer((req, res) => {
-    router.handle(req, res);
-  });
+  return router.handle;
+}
+
+async function boot() {
+  const server = http.createServer(await initialize());
 
   function shutdown() {
     log("info", "Shutting down...");
@@ -1848,7 +1879,9 @@ async function boot() {
   });
 }
 
-boot().catch((err) => {
-  log("error", `Boot failed: ${err.message}`);
-  process.exit(1);
-});
+module.exports = { initialize };
+if (require.main === module)
+  boot().catch((err) => {
+    log("error", `Boot failed: ${err.message}`);
+    process.exit(1);
+  });

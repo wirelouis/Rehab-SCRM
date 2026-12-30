@@ -1093,6 +1093,13 @@ test("workspace overview and task counts aggregate beyond first page", async () 
 
   const overview = await request("GET", "/workspace/overview", { cookie });
   assert.equal(overview.status, 200);
+  assert.ok(overview.body.customers.interestedCount >= 1);
+  assert.ok(overview.body.directory.customers.some((c) => c.id === customer.body.customer.id));
+  const reassessed = await request("PATCH", "/customers/" + customer.body.customer.id, {
+    cookie,
+    body: { renewalIntent: "已拒绝" },
+  });
+  assert.equal(reassessed.body.customer.intentScore, null);
   assert.ok(overview.body.customers.total >= 1);
   assert.ok(overview.body.customers.highRiskCount >= 1);
   assert.ok(overview.body.customers.renewalCount >= 1);
@@ -1109,6 +1116,33 @@ test("workspace overview and task counts aggregate beyond first page", async () 
   assert.ok(counts.body.today >= 1);
   assert.ok(counts.body.all >= 1);
   assert.ok(counts.body.done >= 1);
+});
+
+test("a focused task resolves to the correct page and the seven-day filter includes exactly today through day six", async () => {
+  const cookie = await login();
+  const search = "range" + Date.now();
+  const ids = [];
+  for (const n of [0, 6, 7]) {
+    const created = await request("POST", "/tasks", {
+      cookie,
+      body: {
+        title: search + n,
+        status: "open",
+        dueDate: addDays(localToday(), n),
+        assignedUserId: TEST_ACCOUNTS.owner.id,
+      },
+    });
+    assert.equal(created.status, 201);
+    ids.push(created.body.task.id);
+  }
+  const counts = await request("GET", "/tasks/counts?search=" + search, { cookie });
+  assert.equal(counts.body.week, 2);
+  const focused = await request("GET", "/tasks?filter=week&pageSize=1&search=" + search + "&focus=" + ids[1], {
+    cookie,
+  });
+  assert.equal(focused.body.total, 2);
+  assert.equal(focused.body.page, 2);
+  assert.equal(focused.body.items[0].id, ids[1]);
 });
 
 test("AI test uses the latest saved AI config", async () => {

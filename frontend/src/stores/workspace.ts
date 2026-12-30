@@ -285,7 +285,10 @@ function normalizeOverview(input?: WorkspaceOverview | null): WorkspaceOverview 
   if (!input?.customers || !input?.tasks) return null;
   const focus = input.customers.focus || {};
   return {
+    directory: input.directory,
     customers: {
+      interestedCount: input.customers.interestedCount,
+      unassessedCount: input.customers.unassessedCount,
       total: Number(input.customers.total) || 0,
       highRiskCount: Number(input.customers.highRiskCount) || 0,
       renewalCount: Number(input.customers.renewalCount) || 0,
@@ -404,6 +407,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   let customerLoadSeq = 0;
   let taskLoadSeq = 0;
   let userLoadSeq = 0;
+  let overviewSeq = 0;
 
   function load() {
     try {
@@ -418,6 +422,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   function persist() {
     try {
+      if (data.value.sync.backendConnected) {
+        // A remote session must never restore a previous user's working set.
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ sync: { apiBase: data.value.sync.apiBase } }));
+        return;
+      }
       const snapshot = JSON.parse(JSON.stringify(data.value));
       // Strip sensitive fields before writing to localStorage
       if (snapshot.users) {
@@ -449,7 +458,14 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   const onboarding = computed(() => data.value.onboarding);
 
   const customerById = (id: string) => data.value.customers.find((c) => c.id === id);
-  const userById = (id: string) => data.value.users.find((u) => u.id === id);
+  const teamMembers = computed(() => overview.value?.directory?.members ?? users.value);
+  const userById = (id: string) => teamMembers.value.find((u) => u.id === id);
+  const customerDirectory = computed(() => {
+    const names = new Map((overview.value?.directory?.customers ?? []).map((c) => [c.id, c.name]));
+    for (const c of customers.value) names.set(c.id, c.name);
+    return names;
+  });
+  const customerName = (id: string) => customerDirectory.value.get(id);
 
   const openTasks = computed(() =>
     data.value.tasks
@@ -522,6 +538,8 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       total,
       highRiskCount,
       renewalCount: renewalCustomers.value.length,
+      interestedCount: customers.value.filter((c) => ["有意向", "高意向"].includes(c.renewalIntent)).length,
+      unassessedCount: customers.value.filter((c) => !c.renewalIntent || c.renewalIntent === "未评估").length,
       focusCount: focusCustomers.length,
       followupDueCount: followupDueCustomers.value.length,
       treatmentDueCount: treatmentDueCustomers.value.length,
@@ -558,7 +576,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
     const weekOpenCount = openTasks.value.filter((task) => {
       const dueInDays = daysUntil(task.dueDate);
-      return dueInDays >= 0 && dueInDays <= 7;
+      return dueInDays >= 0 && dueInDays < 7;
     }).length;
     const completionByUser = data.value.users
       .map((user) => {
@@ -670,7 +688,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   }
 
   async function fetchOverviewFromBackend() {
-    overview.value = normalizeOverview(await workspaceApi.getOverview());
+    const seq = ++overviewSeq;
+    const result = await workspaceApi.getOverview();
+    if (seq !== overviewSeq) return false;
+    overview.value = normalizeOverview(result);
     return Boolean(overview.value);
   }
 
@@ -877,7 +898,7 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     // 本地模式
     const entry: Followup = { ...followup, id: makeId("followup") };
     customer.followups.unshift(entry);
-    customer.lastVisit = followup.date;
+    if (!customer.lastVisit || customer.lastVisit < followup.date) customer.lastVisit = followup.date;
     data.value.activities.unshift({
       id: makeId("activity"),
       date: followup.date,
@@ -899,6 +920,12 @@ export const useWorkspaceStore = defineStore("workspace", () => {
       void loadOverviewFromBackend();
       return updated;
     }
+    if (
+      patch.renewalIntent !== undefined &&
+      patch.renewalIntent !== customer.renewalIntent &&
+      patch.intentScore === undefined
+    )
+      customer.intentScore = 0;
     Object.assign(customer, patch);
     data.value.activities.unshift({
       id: makeId("activity"),
@@ -1142,10 +1169,12 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   async function confirmPermissionsReviewed() {
     const timestamp = now();
-    data.value.onboarding.permissionsReviewedAt = timestamp;
-    data.value.onboarding.updatedAt = timestamp;
-    data.value.onboarding.completedAt = "";
-    if (!data.value.sync.backendConnected) return false;
+    if (!data.value.sync.backendConnected) {
+      data.value.onboarding.permissionsReviewedAt = timestamp;
+      data.value.onboarding.updatedAt = timestamp;
+      data.value.onboarding.completedAt = "";
+      return false;
+    }
     const result = await workspaceApi.patchOnboarding({ permissionsReviewedAt: timestamp, completedAt: "" });
     data.value.onboarding = { ...data.value.onboarding, ...result.onboarding };
     data.value.sync.lastSyncedAt = now();
@@ -1154,9 +1183,11 @@ export const useWorkspaceStore = defineStore("workspace", () => {
 
   async function markOnboardingCompleted() {
     const timestamp = now();
-    data.value.onboarding.completedAt = timestamp;
-    data.value.onboarding.updatedAt = timestamp;
-    if (!data.value.sync.backendConnected) return false;
+    if (!data.value.sync.backendConnected) {
+      data.value.onboarding.completedAt = timestamp;
+      data.value.onboarding.updatedAt = timestamp;
+      return false;
+    }
     const result = await workspaceApi.patchOnboarding({ completedAt: timestamp });
     data.value.onboarding = { ...data.value.onboarding, ...result.onboarding };
     data.value.sync.lastSyncedAt = now();
@@ -1200,6 +1231,10 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   }
 
   function clearLocal() {
+    customerLoadSeq++;
+    taskLoadSeq++;
+    userLoadSeq++;
+    overviewSeq++;
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -1288,6 +1323,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
     onboarding,
     customerById,
     userById,
+    teamMembers,
+    customerDirectory,
+    customerName,
     openTasks,
     overdueTasks,
     todayTasks,

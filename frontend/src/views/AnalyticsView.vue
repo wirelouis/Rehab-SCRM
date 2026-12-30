@@ -63,11 +63,26 @@ function permLabelsForRole(role: Role): string[] {
       <p class="mt-1 text-xs text-muted-foreground">门店客户结构、阶段推进与团队执行概览</p>
     </div>
 
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="metrics-grid">
       <MetricCard label="经营客户规模" :value="metrics.count" tone="brand" hint="当前纳入分析的客户数" />
-      <MetricCard label="平均续费意向" :value="metrics.avgIntent" tone="violet" hint="越高代表转化沟通越成熟" />
-      <MetricCard label="风险客户比例" :value="metrics.highRiskPct + '%'" tone="danger" hint="风险等级较高的客户占比" />
-      <MetricCard label="阶段推进率" :value="metrics.avgStage + '%'" tone="ok" hint="客户整体向后续阶段推进的程度" />
+      <MetricCard
+        label="有续费意向"
+        :value="workspace.customerOverview.interestedCount ?? 0"
+        tone="brand"
+        hint="意向为有意向或高意向的客户数"
+      />
+      <MetricCard
+        label="风险客户比例"
+        :value="metrics.count ? metrics.highRiskPct + '%' : '—'"
+        tone="danger"
+        hint="风险等级较高的客户占比"
+      />
+      <MetricCard
+        label="续费意向待评估"
+        :value="workspace.customerOverview.unassessedCount ?? 0"
+        tone="warn"
+        hint="尚未记录续费意向的客户数"
+      />
     </div>
 
     <div class="grid gap-6 lg:grid-cols-2">
@@ -78,8 +93,8 @@ function permLabelsForRole(role: Role): string[] {
       </Card>
 
       <Card class="p-6">
-        <SectionHeader title="近 30 天活跃趋势" :description="`基于最近到访统计 · 合计 ${trendTotal} 次`" />
-        <EmptyState v-if="trendTotal === 0" title="近 30 天暂无到访记录" />
+        <SectionHeader title="最近联系日期分布" :description="`近 30 天内建档或跟进 · ${trendTotal} 人`" />
+        <EmptyState v-if="trendTotal === 0" title="近 30 天暂无建档或跟进记录" />
         <Sparkline v-else :values="trendValues" :labels="trendLabels" :height="240" />
       </Card>
     </div>
@@ -100,13 +115,19 @@ function permLabelsForRole(role: Role): string[] {
 
     <Card class="p-6">
       <SectionHeader title="人员与权限" description="各成员当前启用的权限项" />
-      <EmptyState v-if="workspace.users.length === 0" title="还没有成员" />
+      <EmptyState v-if="workspace.teamMembers.length === 0" title="还没有成员" />
       <div v-else class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div v-for="user in workspace.users" :key="user.id" class="rounded-xl border border-border bg-muted/30 p-4">
+        <div
+          v-for="user in workspace.teamMembers"
+          :key="user.id"
+          class="rounded-xl border border-border bg-muted/30 p-4"
+        >
           <div class="flex items-center justify-between gap-2">
             <div>
               <div class="text-sm font-medium">{{ user.name }}</div>
-              <div class="text-xs text-muted-foreground">{{ user.title }}</div>
+              <div class="text-xs text-muted-foreground">
+                {{ user.title === roleMeta[user.role]?.label ? "" : user.title }}
+              </div>
             </div>
             <Pill :tone="(roleMeta[user.role]?.tone as any) || 'slate'">{{ roleMeta[user.role]?.label }}</Pill>
           </div>

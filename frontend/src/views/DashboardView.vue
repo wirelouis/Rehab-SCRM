@@ -1,5 +1,5 @@
-﻿<script setup lang="ts">
-import { computed } from "vue";
+<script setup lang="ts">
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useAuthStore } from "@/stores/auth";
@@ -179,211 +179,252 @@ const sideCustomers = computed(() => {
 });
 
 function gotoTask(taskId: string) {
-  router.push({ name: "tasks", query: { focus: taskId } });
+  const filter = overdueList.value.some((t) => t.id === taskId)
+    ? "overdue"
+    : upcomingList.value.some((t) => t.id === taskId)
+      ? "all"
+      : "today";
+  router.push({ name: "tasks", query: { focus: taskId, filter } });
 }
 function gotoCustomer(id: string) {
   router.push({ name: "customer-detail", params: { id } });
 }
+const guide = ref<InstanceType<typeof FirstUseGuide>>();
+const setup = computed(() => roleMode.value === "owner" && !workspace.onboarding.completedAt);
+const empty = computed(
+  () =>
+    roleMode.value === "owner" &&
+    !workspace.customerOverview.total &&
+    !workspace.taskOverview.openCount &&
+    !workspace.taskOverview.doneCount
+);
 </script>
-
 <template>
-  <div class="space-y-6">
-    <div class="flex flex-wrap items-end justify-between gap-3">
+  <div class="flex flex-col gap-7 min-w-0">
+    <section class="workspace-header reveal" aria-label="工作台状态">
       <div>
-        <p class="text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
-          {{ greeting }}，{{ auth.user?.name || "" }}
+        <h1 class="workspace-heading">{{ empty ? "工作台已就绪" : roleTitle }}</h1>
+        <p class="workspace-sub">
+          {{
+            empty
+              ? "当前空间暂无业务数据，完成以下初始配置即可投入使用。"
+              : greeting +
+                "，" +
+                auth.user?.name +
+                " · " +
+                new Date().toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" })
+          }}
         </p>
-        <h1 class="mt-3 text-2xl font-light tracking-tight">{{ roleTitle }}</h1>
       </div>
-      <div class="text-xs text-muted-foreground">
-        {{
-          new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric", weekday: "long" })
-        }}
-      </div>
-    </div>
-
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <span v-if="setup" class="status-pill">待配置 · {{ guide?.completed ?? 0 }} / 6</span>
+      <span v-else-if="workspace.sync.backendConnected" class="status-pill is-complete">已同步</span>
+    </section>
+    <section class="metrics-grid reveal reveal-d1" aria-label="核心待办概览">
       <MetricCard
-        v-for="m in metricList"
+        v-for="(m, i) in metricList"
         :key="m.label"
         :label="m.label"
         :value="m.value"
-        :hint="m.hint"
+        :hint="empty ? undefined : m.hint"
         :tone="m.tone"
+        :unit="i === 0 || m.label.includes('任务') ? '项' : '位'"
       />
-    </div>
-
-    <FirstUseGuide />
-
-    <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-      <Card class="p-12">
-        <SectionHeader :title="taskPanelTitle" :description="taskPanelDescription">
-          <template #actions>
-            <Button variant="ghost" size="sm" @click="router.push('/tasks')">查看全部</Button>
-          </template>
-        </SectionHeader>
-
-        <EmptyState
-          v-if="todayList.length === 0"
-          title="今天没有待办任务"
-          description="可以去客户列表里翻翻有没有需要主动联系的人。"
-        />
-        <ul v-else class="space-y-3">
-          <li
-            v-for="task in todayList"
-            :key="task.id"
-            class="group flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            tabindex="0"
-            role="button"
-            @click="gotoTask(task.id)"
-            @keydown.enter="gotoTask(task.id)"
-            @keydown.space.prevent="gotoTask(task.id)"
-          >
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <Pill :tone="priorityTone(task.priority)">{{ task.type }}</Pill>
-                <span class="truncate text-sm font-medium">{{ task.title }}</span>
-              </div>
-              <p class="mt-1 truncate text-xs text-muted-foreground">
-                {{ workspace.customerById(task.customerId)?.name || "未知客户" }} · {{ task.note }}
-              </p>
-            </div>
-            <span class="shrink-0 text-xs text-muted-foreground">{{ dueLabel(task.dueDate) }}</span>
-          </li>
-        </ul>
-
-        <div v-if="overdueList.length || upcomingList.length" class="mt-6 grid gap-4 sm:grid-cols-2">
-          <div v-if="overdueList.length">
-            <p class="mb-2 text-xs font-medium uppercase tracking-wide text-[hsl(var(--danger))]">已逾期</p>
-            <ul class="space-y-1.5">
-              <li
-                v-for="task in overdueList"
-                :key="task.id"
-                class="flex cursor-pointer items-center justify-between rounded-lg border border-[hsl(var(--danger))]/20 bg-[hsl(var(--danger))]/8 px-3 py-2 text-xs transition-all duration-fast hover:bg-[hsl(var(--danger))]/14 hover:shadow-sm hover:border-[hsl(var(--danger))]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                tabindex="0"
-                role="button"
-                @click="gotoTask(task.id)"
-                @keydown.enter="gotoTask(task.id)"
-                @keydown.space.prevent="gotoTask(task.id)"
-              >
-                <span class="truncate">{{ task.title }}</span>
-                <span class="shrink-0 text-[hsl(var(--danger))]">{{ dueLabel(task.dueDate) }}</span>
-              </li>
-            </ul>
-          </div>
-          <div v-if="upcomingList.length">
-            <p class="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">即将到期</p>
-            <ul class="space-y-1.5">
-              <li
-                v-for="task in upcomingList"
-                :key="task.id"
-                class="flex cursor-pointer items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs transition-all duration-fast hover:bg-muted hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                tabindex="0"
-                role="button"
-                @click="gotoTask(task.id)"
-                @keydown.enter="gotoTask(task.id)"
-                @keydown.space.prevent="gotoTask(task.id)"
-              >
-                <span class="truncate">{{ task.title }}</span>
-                <span class="shrink-0 text-muted-foreground">{{ formatDate(task.dueDate) }}</span>
-              </li>
-            </ul>
-          </div>
+    </section>
+    <FirstUseGuide v-if="setup" ref="guide" />
+    <section v-if="empty" class="empty-panels reveal reveal-d3" aria-label="空白业务视图">
+      <div class="empty-panel">
+        <div class="panel-head">
+          <h3 class="panel-title">今日需处理 &amp; 逾期任务</h3>
+          <span class="panel-count">0 项</span>
         </div>
-      </Card>
+        <div class="panel-empty-state">
+          <span class="empty-label">暂无任务记录</span>
+          <button type="button" class="text-link" @click="router.push('/tasks?action=new')">前往创建任务 →</button>
+        </div>
+      </div>
 
-      <Card class="p-12">
-        <SectionHeader :title="sidePanelTitle" :description="sidePanelDescription" />
-        <StageProgress v-if="roleMode === 'owner'" :distribution="workspace.stageDistribution" />
-        <EmptyState v-else-if="sideCustomers.length === 0" title="当前没有提醒客户" />
-        <ul v-else class="space-y-3">
-          <li
-            v-for="c in sideCustomers"
-            :key="c.id"
-            class="cursor-pointer rounded-lg border border-border px-3 py-2.5 transition-all duration-fast hover:bg-muted/40"
-            tabindex="0"
-            role="button"
-            @click="gotoCustomer(c.id)"
-            @keydown.enter="gotoCustomer(c.id)"
-            @keydown.space.prevent="gotoCustomer(c.id)"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-sm font-medium">{{ c.name }}</span>
-              <Pill :tone="statusTone(c.status) as any">{{ c.status }}</Pill>
-            </div>
-            <p class="mt-1 text-xs text-muted-foreground">
-              {{
-                roleMode === "therapist"
-                  ? `复诊/治疗：${formatDate(c.nextTreatmentDate)}`
-                  : c.nextFollowupDate
-                    ? `跟进：${formatDate(c.nextFollowupDate)}`
-                    : c.renewalIntent || c.riskReason || c.issue
-              }}
-            </p>
-          </li>
-        </ul>
-      </Card>
-    </div>
+      <div class="empty-panel">
+        <div class="panel-head">
+          <h3 class="panel-title">关注客户 &amp; 续费提醒</h3>
+          <span class="panel-count">0 位</span>
+        </div>
+        <div class="panel-empty-state">
+          <span class="empty-label">暂无客户档案</span>
+          <button type="button" class="text-link" @click="router.push('/customers?action=new')">前往客户建档 →</button>
+        </div>
+      </div>
+    </section>
+    <div v-else class="space-y-6 min-w-0">
+      <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
+        <Card class="min-w-0 p-4 sm:p-6">
+          <SectionHeader :title="taskPanelTitle" :description="taskPanelDescription">
+            <template #actions>
+              <Button variant="ghost" size="sm" @click="router.push('/tasks')">查看全部</Button>
+            </template>
+          </SectionHeader>
 
-    <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
-      <Card class="p-12">
-        <SectionHeader title="近期动态" description="团队最新的操作流" />
-        <EmptyState
-          v-if="activityList.length === 0"
-          title="还没有动态"
-          description="完成任务、新增跟进、新建客户后这里会自动更新。"
-        />
-        <ul v-else class="space-y-3">
-          <li
-            v-for="(item, index) in activityList"
-            :key="item.id"
-            class="flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3 py-2 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            tabindex="0"
-            role="button"
-            @click="item.customerId && gotoCustomer(item.customerId)"
-            @keydown.enter="item.customerId && gotoCustomer(item.customerId)"
-            @keydown.space.prevent="item.customerId && gotoCustomer(item.customerId)"
-          >
-            <div class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" :class="index < 3 && 'animate-pulse'" />
-            <div class="min-w-0 flex-1">
-              <div class="flex items-baseline justify-between gap-2">
-                <span class="truncate text-sm font-medium">{{ item.type }}</span>
-                <span class="shrink-0 text-[11px] text-muted-foreground">{{ formatDate(item.date) }}</span>
+          <EmptyState
+            v-if="todayList.length === 0"
+            title="今天没有待办任务"
+            description="可前往客户管理安排下次跟进。"
+          />
+          <ul v-else class="space-y-3">
+            <li
+              v-for="task in todayList"
+              :key="task.id"
+              class="group flex min-w-0 cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              tabindex="0"
+              role="button"
+              @click="gotoTask(task.id)"
+              @keydown.enter="gotoTask(task.id)"
+              @keydown.space.prevent="gotoTask(task.id)"
+            >
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <Pill :tone="priorityTone(task.priority)">{{ task.type }}</Pill>
+                  <span class="truncate text-sm font-medium">{{ task.title }}</span>
+                </div>
+                <p class="mt-1 truncate text-xs text-muted-foreground">
+                  {{ workspace.customerName(task.customerId) || "未知客户" }} · {{ task.note }}
+                </p>
               </div>
-              <p class="mt-0.5 truncate text-xs text-muted-foreground">
-                {{ item.actor }} · {{ workspace.customerById(item.customerId)?.name || "—" }} · {{ item.content }}
-              </p>
-            </div>
-          </li>
-        </ul>
-      </Card>
+              <span class="shrink-0 text-xs text-muted-foreground">{{ dueLabel(task.dueDate) }}</span>
+            </li>
+          </ul>
 
-      <Card class="p-12">
-        <SectionHeader title="高风险客户" description="需要重点关注" />
-        <EmptyState v-if="highRiskList.length === 0" title="目前无高风险" />
-        <ul v-else class="space-y-3">
-          <li
-            v-for="c in highRiskList"
-            :key="c.id"
-            class="cursor-pointer rounded-lg border border-border bg-card px-3 py-2.5 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            tabindex="0"
-            role="button"
-            @click="gotoCustomer(c.id)"
-            @keydown.enter="gotoCustomer(c.id)"
-            @keydown.space.prevent="gotoCustomer(c.id)"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-medium text-sm">{{ c.name }}</span>
-              <Pill :tone="riskTone(c.riskLevel)">{{ riskLabel(c.riskLevel) }}</Pill>
+          <div v-if="overdueList.length || upcomingList.length" class="mt-6 grid gap-4 sm:grid-cols-2">
+            <div v-if="overdueList.length">
+              <p class="mb-2 text-xs font-medium uppercase tracking-wide text-[hsl(var(--danger))]">已逾期</p>
+              <ul class="space-y-1.5">
+                <li
+                  v-for="task in overdueList"
+                  :key="task.id"
+                  class="flex cursor-pointer items-center justify-between rounded-lg border border-[hsl(var(--danger))]/20 bg-[hsl(var(--danger))]/8 px-3 py-2 text-xs transition-all duration-fast hover:bg-[hsl(var(--danger))]/14 hover:shadow-sm hover:border-[hsl(var(--danger))]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  tabindex="0"
+                  role="button"
+                  @click="gotoTask(task.id)"
+                  @keydown.enter="gotoTask(task.id)"
+                  @keydown.space.prevent="gotoTask(task.id)"
+                >
+                  <span class="truncate">{{ task.title }}</span>
+                  <span class="shrink-0 text-[hsl(var(--danger))]">{{ dueLabel(task.dueDate) }}</span>
+                </li>
+              </ul>
             </div>
-            <p class="mt-1 line-clamp-1 text-xs text-muted-foreground">{{ c.issue }}</p>
-            <div class="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
-              <Pill :tone="statusTone(c.status) as any">{{ c.status }}</Pill>
-              <span>· {{ c.stage }}</span>
+            <div v-if="upcomingList.length">
+              <p class="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">即将到期</p>
+              <ul class="space-y-1.5">
+                <li
+                  v-for="task in upcomingList"
+                  :key="task.id"
+                  class="flex cursor-pointer items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs transition-all duration-fast hover:bg-muted hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  tabindex="0"
+                  role="button"
+                  @click="gotoTask(task.id)"
+                  @keydown.enter="gotoTask(task.id)"
+                  @keydown.space.prevent="gotoTask(task.id)"
+                >
+                  <span class="truncate">{{ task.title }}</span>
+                  <span class="shrink-0 text-muted-foreground">{{ formatDate(task.dueDate) }}</span>
+                </li>
+              </ul>
             </div>
-          </li>
-        </ul>
-      </Card>
+          </div>
+        </Card>
+
+        <Card class="min-w-0 p-4 sm:p-6">
+          <SectionHeader :title="sidePanelTitle" :description="sidePanelDescription" />
+          <StageProgress v-if="roleMode === 'owner'" :distribution="workspace.stageDistribution" />
+          <EmptyState v-else-if="sideCustomers.length === 0" title="当前没有提醒客户" />
+          <ul v-else class="space-y-3">
+            <li
+              v-for="c in sideCustomers"
+              :key="c.id"
+              class="cursor-pointer rounded-lg border border-border px-3 py-2.5 transition-all duration-fast hover:bg-muted/40"
+              tabindex="0"
+              role="button"
+              @click="gotoCustomer(c.id)"
+              @keydown.enter="gotoCustomer(c.id)"
+              @keydown.space.prevent="gotoCustomer(c.id)"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-medium">{{ c.name }}</span>
+                <Pill :tone="statusTone(c.status) as any">{{ c.status }}</Pill>
+              </div>
+              <p class="mt-1 text-xs text-muted-foreground">
+                {{
+                  roleMode === "therapist"
+                    ? `复诊/治疗：${formatDate(c.nextTreatmentDate)}`
+                    : c.nextFollowupDate
+                      ? `跟进：${formatDate(c.nextFollowupDate)}`
+                      : c.renewalIntent || c.riskReason || c.issue
+                }}
+              </p>
+            </li>
+          </ul>
+        </Card>
+      </div>
+
+      <div class="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
+        <Card class="min-w-0 p-4 sm:p-6">
+          <SectionHeader title="近期动态" description="团队最新的操作流" />
+          <EmptyState
+            v-if="activityList.length === 0"
+            title="还没有动态"
+            description="完成任务、新增跟进、新建客户后这里会自动更新。"
+          />
+          <ul v-else class="space-y-3">
+            <li
+              v-for="(item, index) in activityList"
+              :key="item.id"
+              class="flex cursor-pointer items-start gap-3 rounded-lg border border-border px-3 py-2 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              tabindex="0"
+              role="button"
+              @click="item.customerId && gotoCustomer(item.customerId)"
+              @keydown.enter="item.customerId && gotoCustomer(item.customerId)"
+              @keydown.space.prevent="item.customerId && gotoCustomer(item.customerId)"
+            >
+              <div class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" :class="index < 3 && 'animate-pulse'" />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="truncate text-sm font-medium">{{ item.type }}</span>
+                  <span class="shrink-0 text-[11px] text-muted-foreground">{{ formatDate(item.date) }}</span>
+                </div>
+                <p class="mt-0.5 truncate text-xs text-muted-foreground">
+                  {{ item.actor }} · {{ workspace.customerName(item.customerId) || "—" }} · {{ item.content }}
+                </p>
+              </div>
+            </li>
+          </ul>
+        </Card>
+
+        <Card class="min-w-0 p-4 sm:p-6">
+          <SectionHeader title="高风险客户" description="需要重点关注" />
+          <EmptyState v-if="highRiskList.length === 0" title="目前无高风险" />
+          <ul v-else class="space-y-3">
+            <li
+              v-for="c in highRiskList"
+              :key="c.id"
+              class="cursor-pointer rounded-lg border border-border bg-card px-3 py-2.5 transition-all duration-fast hover:bg-muted/40 hover:shadow-sm hover:border-muted-foreground/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              tabindex="0"
+              role="button"
+              @click="gotoCustomer(c.id)"
+              @keydown.enter="gotoCustomer(c.id)"
+              @keydown.space.prevent="gotoCustomer(c.id)"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-medium text-sm">{{ c.name }}</span>
+                <Pill :tone="riskTone(c.riskLevel)">{{ riskLabel(c.riskLevel) }}</Pill>
+              </div>
+              <p class="mt-1 line-clamp-1 text-xs text-muted-foreground">{{ c.issue }}</p>
+              <div class="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
+                <Pill :tone="statusTone(c.status) as any">{{ c.status }}</Pill>
+                <span>· {{ c.stage }}</span>
+              </div>
+            </li>
+          </ul>
+        </Card>
+      </div>
     </div>
   </div>
 </template>

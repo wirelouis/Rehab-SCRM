@@ -27,6 +27,8 @@ frontend/tests
 frontend/test-results
 frontend/playwright-report
 secrets
+local-workspace
+output
 *.db
 *.db-shm
 *.db-wal

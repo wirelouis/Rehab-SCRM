@@ -3,7 +3,7 @@ import { ref, computed, watch } from "vue";
 import type { Role } from "@/lib/seeds";
 import * as authApi from "@/api/auth";
 
-const AUTH_KEY = "rehab_scrm_auth_v1";
+export const AUTH_KEY = "rehab_scrm_auth_v1";
 type SessionStatus = "idle" | "checking" | "authenticated" | "anonymous";
 
 export interface SessionUser {

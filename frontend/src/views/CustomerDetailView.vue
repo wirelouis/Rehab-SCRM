@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   AlertTriangle,
@@ -84,17 +84,19 @@ const canRecordFollowup = computed(() => {
 
 const operationsOptions = computed(() => [
   { value: "", label: "暂不指定" },
-  ...workspace.users
+  ...workspace.teamMembers
     .filter((user) => user.role === "operations" || user.role === "owner")
     .map((user) => ({ value: user.id, label: user.name })),
 ]);
 const therapistOptions = computed(() => [
   { value: "", label: "暂不指定" },
-  ...workspace.users.filter((user) => user.role === "therapist").map((user) => ({ value: user.id, label: user.name })),
+  ...workspace.teamMembers
+    .filter((user) => user.role === "therapist")
+    .map((user) => ({ value: user.id, label: user.name })),
 ]);
 const userOptions = computed(() => [
   { value: "", label: "暂不指定具体成员" },
-  ...workspace.users.map((user) => ({ value: user.id, label: `${user.name}（${roleMeta[user.role].label}）` })),
+  ...workspace.teamMembers.map((user) => ({ value: user.id, label: `${user.name}（${roleMeta[user.role].label}）` })),
 ]);
 const roleOptions = computed(() => [
   { value: "operations", label: "运营处理（客户联系/续费）" },
@@ -215,8 +217,8 @@ function saveRisk() {
 function saveAssignment() {
   void patchCustomer(
     {
-      operationsOwnerId: workspace.userById(assignmentForm.operationsOwnerId) ? assignmentForm.operationsOwnerId : "",
-      therapistId: workspace.userById(assignmentForm.therapistId) ? assignmentForm.therapistId : "",
+      operationsOwnerId: assignmentForm.operationsOwnerId,
+      therapistId: assignmentForm.therapistId,
     },
     "团队分工已保存"
   );
@@ -231,7 +233,6 @@ function markHighRisk() {
 
 function markRenewal() {
   riskForm.status = "待续费";
-  if (!riskForm.renewalIntent || riskForm.renewalIntent === "未评估") riskForm.renewalIntent = "有意向";
   saveRisk();
 }
 
@@ -372,7 +373,7 @@ async function submitTask() {
       priority: taskForm.priority,
       status: "open",
       assignedRole: taskForm.assignedRole,
-      assignedUserId: workspace.userById(taskForm.assignedUserId) ? taskForm.assignedUserId : "",
+      assignedUserId: taskForm.assignedUserId,
       note: taskForm.note.trim(),
     });
     await loadRelatedTasks();
@@ -477,10 +478,6 @@ const twoColumnFormClass = "grid gap-4 sm:grid-cols-2";
 const listItemClass = "rounded-xl border border-border/80 bg-card/70 p-4";
 const metricClass = "min-h-[76px] rounded-xl border border-border/70 bg-muted/25 p-3";
 const detailBlockClass = "rounded-lg border border-border/70 bg-muted/25 px-3 py-2.5 text-xs leading-relaxed";
-
-onMounted(() => {
-  if (workspace.sync.backendConnected) void workspace.loadUsersFromBackend({ page: 1, pageSize: 100 });
-});
 </script>
 
 <template>
@@ -530,7 +527,9 @@ onMounted(() => {
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <Pill tone="info">{{ customer.stage }}</Pill>
-            <Pill :tone="statusTone(customer.status) as any">{{ customer.status }}</Pill>
+            <Pill v-if="customer.status !== riskLabel(customer.riskLevel)" :tone="statusTone(customer.status) as any">
+              {{ customer.status }}
+            </Pill>
             <Pill :tone="riskTone(customer.riskLevel)">{{ riskLabel(customer.riskLevel) }}</Pill>
           </div>
         </div>

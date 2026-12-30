@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
-import { Menu } from "lucide-vue-next";
+import { Menu, Sun, Moon } from "lucide-vue-next";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useUIStore } from "@/stores/ui";
 import { roleMeta } from "@/lib/seeds";
 import ThemeToggle from "./ThemeToggle.vue";
-import Badge from "@/components/ui/Badge.vue";
+const themeOpen = ref(false);
 
 const route = useRoute();
 const auth = useAuthStore();
@@ -15,44 +15,36 @@ const workspace = useWorkspaceStore();
 const ui = useUIStore();
 
 const pageTitle = computed(() => (route.meta.title as string) || "");
-
-const syncIndicator = computed(() => {
-  if (workspace.sync.backendConnected) return { tone: "ok" as const, label: "已同步" };
-  return { tone: "slate" as const, label: "本地" };
-});
 </script>
 
 <template>
-  <header
-    class="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 border-b border-border bg-background/80 px-4 backdrop-blur sm:px-6"
-    role="banner"
-  >
-    <div class="flex min-w-0 items-center gap-2">
-      <button
-        type="button"
-        class="-ml-1 rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
-        aria-label="打开菜单"
-        @click="ui.toggleMobileSidebar()"
-      >
-        <Menu class="h-5 w-5" aria-hidden="true" />
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="menu-toggle" aria-label="打开导航菜单" @click="ui.toggleMobileSidebar()">
+        <Menu :size="18" />
       </button>
-      <div class="min-w-0">
-        <h1 class="truncate text-base font-medium tracking-tight text-foreground">{{ pageTitle }}</h1>
-        <p v-if="auth.role" class="hidden text-[11px] text-muted-foreground sm:block">
-          {{ roleMeta[auth.role].label }} · {{ auth.user?.name }}
-        </p>
-      </div>
+      <span class="topbar-title">{{ pageTitle }}</span>
+      <span v-if="!workspace.sync.backendConnected" class="status-pill">本地</span>
     </div>
-    <div class="flex shrink-0 items-center gap-2 sm:gap-3" role="toolbar" aria-label="状态与设置">
-      <Badge :tone="syncIndicator.tone" :aria-label="`同步状态：${syncIndicator.label}`">
-        <span
-          class="mr-1 inline-block h-1.5 w-1.5 rounded-full"
-          :class="syncIndicator.tone === 'ok' ? 'bg-[hsl(var(--ok))]' : 'bg-muted-foreground'"
-          aria-hidden="true"
-        />
-        {{ syncIndicator.label }}
-      </Badge>
-      <ThemeToggle />
+    <div class="topbar-right">
+      <div
+        class="relative"
+        @keydown.esc="themeOpen = false"
+        @focusout="!($event.currentTarget as HTMLElement).contains($event.relatedTarget as Node) && (themeOpen = false)"
+      >
+        <button class="theme-btn" :aria-expanded="themeOpen" aria-label="切换主题" @click="themeOpen = !themeOpen">
+          <component :is="ui.resolvedTheme === 'dark' ? Sun : Moon" /><span class="theme-label"
+            >{{ ui.resolvedTheme === "dark" ? "浅色" : "深色" }}主题</span
+          >
+        </button>
+        <ThemeToggle v-if="themeOpen" class="absolute right-0 top-full mt-1 z-20" @click="themeOpen = false" />
+      </div>
+      <div class="role-badge" :title="auth.user?.name">
+        <span class="role-avatar">{{ auth.role === "owner" ? "管" : auth.user?.name?.slice(0, 1) }}</span>
+        <span class="role-text">{{
+          auth.role === "owner" ? "管理员" : auth.role ? roleMeta[auth.role].label : ""
+        }}</span>
+      </div>
     </div>
   </header>
 </template>

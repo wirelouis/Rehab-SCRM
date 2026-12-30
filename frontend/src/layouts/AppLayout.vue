@@ -17,7 +17,7 @@ watch(
 </script>
 
 <template>
-  <div class="flex min-h-screen bg-background">
+  <div class="app-shell">
     <!-- 跳转到主内容（屏幕阅读器友好） -->
     <a
       href="#main-content"
@@ -35,7 +35,7 @@ watch(
     >
       <div
         v-if="ui.mobileSidebarOpen"
-        class="fixed inset-0 z-40 bg-black/40 lg:hidden"
+        class="drawer-backdrop is-open"
         aria-hidden="true"
         @click="ui.closeMobileSidebar()"
       />
@@ -43,9 +43,9 @@ watch(
 
     <Sidebar />
 
-    <div class="flex min-w-0 flex-1 flex-col">
+    <div class="main-wrap">
       <Topbar />
-      <main id="main-content" class="flex-1 px-4 py-4 sm:px-6 sm:py-6" tabindex="-1">
+      <main id="main-content" class="workspace" tabindex="-1">
         <ErrorBoundary>
           <Transition
             mode="out-in"

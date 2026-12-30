@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, reactive, ref, watch, onMounted } from "vue";
+import { computed, nextTick, reactive, ref, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useDebounceFn } from "@vueuse/core";
 import {
@@ -39,7 +39,10 @@ const ui = useUIStore();
 
 type FilterKey = "today" | "week" | "overdue" | "all" | "done";
 
-const filter = ref<FilterKey>("today");
+const initialFilter = route.query.filter;
+const filter = ref<FilterKey>(
+  initialFilter === "overdue" || initialFilter === "all" || initialFilter === "done" ? initialFilter : "today"
+);
 const search = ref("");
 const customerFilter = ref("all");
 const typeFilter = ref("all");
@@ -74,15 +77,24 @@ const taskForm = reactive({
   note: "",
 });
 
-onMounted(() => {
-  void refreshRemoteTasks();
-  const f = route.query.focus;
-  if (typeof f === "string") {
-    focusId.value = f;
-    isPulsing.value = true;
-    setTimeout(() => {
-      isPulsing.value = false;
-    }, 2000);
+onMounted(async () => {
+  const target = typeof route.query.focus === "string" ? route.query.focus : "";
+  await refreshRemoteTasks(target);
+  if (target) {
+    if (workspace.sync.backendConnected && page.value !== workspace.remoteLists.tasks.page) {
+      suppressNextPageRefresh = true;
+      page.value = workspace.remoteLists.tasks.page;
+    }
+    focusId.value = target;
+    await nextTick();
+    const row = document.querySelector<HTMLElement>("[data-focused-task]");
+    if (row) {
+      row.scrollIntoView({ block: "center" });
+      isPulsing.value = true;
+      setTimeout(() => {
+        isPulsing.value = false;
+      }, 2000);
+    } else ui.flash("任务已变更或不在当前范围内", "danger");
   }
   if (route.query.action === "new") openNewTask();
 });
@@ -108,23 +120,24 @@ function taskCountQuery(): Omit<workspaceApi.TaskListParams, "page" | "pageSize"
   };
 }
 
-async function loadRemoteTasks() {
+async function loadRemoteTasks(focus?: string) {
   if (!workspace.sync.backendConnected) return;
-  await workspace.loadTasksFromBackend(taskQueryFor(filter.value));
+  await workspace.loadTasksFromBackend({ ...taskQueryFor(filter.value), focus });
 }
 
 async function fetchRemoteTaskCounts() {
   return workspaceApi.countTasks(taskCountQuery());
 }
 
-async function refreshRemoteTasks() {
+async function refreshRemoteTasks(focus?: string) {
   if (!workspace.sync.backendConnected) return;
   const seq = ++refreshSeq.value;
   remoteRefreshing.value = true;
   try {
-    const [, counts] = await Promise.all([loadRemoteTasks(), fetchRemoteTaskCounts()]);
+    const [, counts] = await Promise.all([loadRemoteTasks(focus), fetchRemoteTaskCounts()]);
     if (seq !== refreshSeq.value) return;
     remoteTaskCounts.value = counts;
+    if (!focus && page.value > totalPages.value) page.value = totalPages.value;
     lastRefreshedAt.value = new Date().toLocaleTimeString("zh-CN", {
       hour: "2-digit",
       minute: "2-digit",
@@ -144,11 +157,11 @@ const filters: { key: FilterKey; label: string; getCount: () => number }[] = [
   { key: "today", label: "今日待处理", getCount: () => workspace.todayTasks.length },
   {
     key: "week",
-    label: "本周待处理",
+    label: "未来 7 天（含今天）",
     getCount: () =>
       workspace.openTasks.filter((t) => {
         const d = daysUntil(t.dueDate);
-        return d >= 0 && d <= 7;
+        return d >= 0 && d < 7;
       }).length,
   },
   { key: "overdue", label: "已逾期", getCount: () => workspace.overdueTasks.length },
@@ -167,7 +180,7 @@ function tasksForActiveFilter(list: Task[]) {
     case "week":
       return list.filter((task) => {
         const d = daysUntil(task.dueDate);
-        return task.status === "open" && d >= 0 && d <= 7;
+        return task.status === "open" && d >= 0 && d < 7;
       });
     case "overdue":
       return list.filter((task) => task.status === "open" && daysUntil(task.dueDate) < 0);
@@ -189,7 +202,7 @@ function taskMatchesSecondaryFilters(task: Task, keyword: string) {
     task.title.toLowerCase().includes(keyword) ||
     task.type.toLowerCase().includes(keyword) ||
     task.note.toLowerCase().includes(keyword) ||
-    (workspace.customerById(task.customerId)?.name || "").toLowerCase().includes(keyword)
+    (workspace.customerName(task.customerId) || "").toLowerCase().includes(keyword)
   );
 }
 
@@ -212,15 +225,15 @@ const taskRefreshLabel = computed(() => {
   if (isTaskRefreshing.value) return "正在更新...";
   return lastRefreshedAt.value ? `已更新 ${lastRefreshedAt.value}` : "等待更新";
 });
-const customerOptions = computed(() => workspace.customers.map((c) => ({ value: c.id, label: c.name })));
+const customerOptions = computed(() => Array.from(workspace.customerDirectory, ([value, label]) => ({ value, label })));
 const customerFilterOptions = computed(() => [{ value: "all", label: "全部客户" }, ...customerOptions.value]);
 const userOptions = computed(() => [
   { value: "", label: "不指定具体负责人" },
-  ...workspace.users.map((user) => ({ value: user.id, label: `${user.name}（${roleMeta[user.role].label}）` })),
+  ...workspace.teamMembers.map((user) => ({ value: user.id, label: `${user.name}（${roleMeta[user.role].label}）` })),
 ]);
 const assignedUserFilterOptions = computed(() => [
   { value: "all", label: "全部负责人" },
-  ...workspace.users.map((user) => ({ value: user.id, label: `${user.name}（${roleMeta[user.role].label}）` })),
+  ...workspace.teamMembers.map((user) => ({ value: user.id, label: `${user.name}（${roleMeta[user.role].label}）` })),
 ]);
 const roleOptions = computed(() => [
   { value: "operations", label: "运营处理（客户联系/续费）" },
@@ -341,7 +354,7 @@ function resetTaskForm(preset: Partial<typeof taskForm> = {}) {
 
 function openNewTask(preset: Partial<typeof taskForm> = {}) {
   if (customerOptions.value.length === 0) {
-    ui.flash("请先创建真实客户，再安排任务", "danger");
+    ui.flash("请先建立客户档案，再安排任务", "danger");
     router.push({ name: "customers", query: { action: "new" } });
     return;
   }
@@ -350,7 +363,9 @@ function openNewTask(preset: Partial<typeof taskForm> = {}) {
   drawerOpen.value = true;
 }
 
+let originalAssignee = "";
 function openEditTask(task: Task) {
+  originalAssignee = task.assignedUserId;
   editingTaskId.value = task.id;
   resetTaskForm({
     customerId: task.customerId,
@@ -366,10 +381,10 @@ function openEditTask(task: Task) {
 }
 
 function openNextTaskFrom(task: Task) {
-  const customer = workspace.customerById(task.customerId);
+  const name = workspace.customerName(task.customerId);
   openNewTask({
     customerId: task.customerId,
-    title: customer ? `安排 ${customer.name} 的下一步` : "安排下一步",
+    title: name ? `安排 ${name} 的下一步` : "安排下一步",
     type: task.type === "续费沟通" ? "续费沟通" : "客户跟进",
     dueDate: addFollowupDate(),
     priority: task.priority === "critical" ? "high" : task.priority,
@@ -404,12 +419,13 @@ async function submitTaskForm() {
       dueDate: taskForm.dueDate,
       priority: taskForm.priority,
       assignedRole: taskForm.assignedRole,
-      assignedUserId: workspace.userById(taskForm.assignedUserId) ? taskForm.assignedUserId : "",
+      assignedUserId: taskForm.assignedUserId,
       note: taskForm.note.trim(),
     };
     const wasEditing = Boolean(editingTaskId.value);
     if (wasEditing) {
-      await workspace.patchTask(editingTaskId.value, payload);
+      const { assignedUserId, ...fields } = payload;
+      await workspace.patchTask(editingTaskId.value, originalAssignee === assignedUserId ? fields : payload);
     } else {
       await workspace.addTask({ ...payload, status: "open" as const });
     }
@@ -557,7 +573,7 @@ function gotoCustomer(id: string) {
       :title="filter === 'done' ? '还没有完成的任务' : '当前筛选下没有任务'"
       :description="
         customerOptions.length === 0
-          ? '先创建真实客户，再为客户安排跟进、回访或治疗复盘。'
+          ? '先建立客户档案，再为客户安排跟进、回访或治疗复盘。'
           : '可以为客户创建下一步跟进行动。'
       "
     >
@@ -587,6 +603,7 @@ function gotoCustomer(id: string) {
       <Card
         v-for="task in visibleTasks"
         :key="task.id"
+        :data-focused-task="task.id === focusId ? true : undefined"
         :class="
           cn(
             'p-5 transition-all duration-normal',
@@ -616,7 +633,7 @@ function gotoCustomer(id: string) {
                 class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-brand"
                 @click="gotoCustomer(task.customerId)"
               >
-                {{ workspace.customerById(task.customerId)?.name || "未知客户" }}
+                {{ workspace.customerName(task.customerId) || "未知客户" }}
                 <ExternalLink class="h-3 w-3" />
               </button>
             </div>
@@ -634,6 +651,9 @@ function gotoCustomer(id: string) {
           </div>
         </div>
 
+        <p class="mt-2 text-xs text-muted-foreground">
+          负责人 · {{ task.assignedUserId ? workspace.userById(task.assignedUserId)?.name || "成员不可用" : "未指定" }}
+        </p>
         <p v-if="task.note" class="mt-3 rounded-lg bg-muted/40 px-3 py-2 text-xs leading-relaxed text-foreground">
           {{ task.note }}
         </p>
@@ -706,9 +726,7 @@ function gotoCustomer(id: string) {
         <div class="space-y-1.5">
           <Label>具体负责人（可选）</Label>
           <Select v-model="taskForm.assignedUserId" :options="userOptions" />
-          <p class="text-xs leading-relaxed text-muted-foreground">
-            不指定时，任务会按责任岗位进入对应人员的待处理范围。
-          </p>
+          <p class="text-xs leading-relaxed text-muted-foreground">指定负责人后，任务将计入该成员的任务统计。</p>
         </div>
         <div class="space-y-1.5">
           <Label>备注</Label>

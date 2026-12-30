@@ -14,10 +14,16 @@ export interface PaginatedResponse<T> {
 }
 
 export interface WorkspaceOverview {
+  directory?: {
+    members: Pick<import("@/stores/workspace").WorkspaceUser, "id" | "name" | "role" | "title">[];
+    customers: Pick<Customer, "id" | "name">[];
+  };
   customers: {
     total: number;
     highRiskCount: number;
     renewalCount: number;
+    interestedCount?: number;
+    unassessedCount?: number;
     focusCount: number;
     followupDueCount: number;
     treatmentDueCount: number;
@@ -296,6 +302,7 @@ export async function addFollowup(
 
 // Tasks
 export interface TaskListParams {
+  focus?: string;
   page?: number;
   pageSize?: number;
   filter?: string;
@@ -314,6 +321,7 @@ export function listTasks(params: TaskListParams = {}) {
       page: params.page,
       pageSize: params.pageSize,
       filter: params.filter,
+      focus: params.focus,
       search: params.search,
       status: params.status,
       customerId: params.customerId,
