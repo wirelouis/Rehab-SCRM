@@ -14,7 +14,6 @@ const props = defineProps<{
 const ui = useUIStore();
 
 const chartData = computed<ChartData<"line">>(() => {
-  // 依赖 resolvedTheme 触发重算，切主题时颜色跟着变
   void ui.resolvedTheme;
   return {
     labels: props.labels,
@@ -22,12 +21,14 @@ const chartData = computed<ChartData<"line">>(() => {
       {
         data: props.values,
         borderColor: cssColor("--brand"),
-        backgroundColor: cssColor("--brand", 0.1),
+        backgroundColor: cssColor("--brand", 0.12),
         borderWidth: 2,
         fill: true,
-        tension: 0.35,
-        pointRadius: 0,
-        pointHoverRadius: 4,
+        tension: 0.32,
+        pointRadius: 2.5,
+        pointBorderWidth: 0,
+        pointBackgroundColor: cssColor("--brand"),
+        pointHoverRadius: 5,
         pointHoverBackgroundColor: cssColor("--brand"),
       },
     ],
@@ -36,6 +37,8 @@ const chartData = computed<ChartData<"line">>(() => {
 
 const options = computed<ChartOptions<"line">>(() => {
   void ui.resolvedTheme;
+  const grid = cssColor("--border", 0.7);
+  const tick = cssColor("--muted-foreground");
   return {
     responsive: true,
     maintainAspectRatio: false,
@@ -49,7 +52,8 @@ const options = computed<ChartOptions<"line">>(() => {
         bodyColor: cssColor("--foreground"),
         borderColor: cssColor("--border"),
         borderWidth: 1,
-        padding: 8,
+        padding: 10,
+        cornerRadius: 8,
         callbacks: {
           title: (items) => items[0]?.label ?? "",
           label: (item) => ` ${item.formattedValue} 人`,
@@ -57,16 +61,38 @@ const options = computed<ChartOptions<"line">>(() => {
       },
     },
     scales: {
-      x: { display: false },
-      y: { display: false, beginAtZero: true },
+      x: {
+        grid: { display: false },
+        border: { display: false },
+        ticks: {
+          color: tick,
+          font: { size: 11 },
+          maxTicksLimit: 7,
+          maxRotation: 0,
+        },
+      },
+      y: {
+        beginAtZero: true,
+        grid: { color: grid },
+        border: { display: false },
+        ticks: {
+          color: tick,
+          font: { size: 11 },
+          precision: 0,
+          maxTicksLimit: 5,
+        },
+      },
     },
     interaction: { intersect: false, mode: "index" },
   };
 });
+
+const a11ySummary = computed(() => props.labels.map((label, i) => `${label}：${props.values[i] ?? 0}人`).join("，"));
 </script>
 
 <template>
-  <div :style="{ height: (height || 120) + 'px' }">
+  <div :style="{ height: (height || 180) + 'px' }" role="img" :aria-label="`折线图。${a11ySummary}`">
     <Line :data="chartData" :options="options" />
+    <span class="sr-only">{{ a11ySummary }}</span>
   </div>
 </template>

@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { ref, computed, onMounted } from "vue";
 import { useRoute } from "vue-router";
 import {
@@ -237,14 +237,9 @@ async function handleDelete() {
   }
 }
 
-// 角色色调映射
-function roleTone(role: string): "danger" | "violet" | "slate" {
-  const toneMap: Record<string, "danger" | "violet" | "slate"> = {
-    owner: "danger",
-    operations: "violet",
-    therapist: "slate",
-  };
-  return toneMap[role] || "slate";
+// 角色色调映射（与 roleMeta 保持一致）
+function roleTone(role: string): "amber" | "cyan" | "violet" | "slate" {
+  return (roleMeta[role as Role]?.tone as "amber" | "cyan" | "violet") || "slate";
 }
 
 // 修改密码
@@ -290,7 +285,7 @@ onMounted(() => {
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-light tracking-tight">用户管理</h1>
+        <h1 class="workspace-heading">用户管理</h1>
         <p class="mt-1 text-sm text-muted-foreground">管理系统用户账号、角色和权限</p>
       </div>
       <Button variant="brand" @click="openCreateSheet">

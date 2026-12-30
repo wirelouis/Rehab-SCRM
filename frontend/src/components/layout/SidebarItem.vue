@@ -18,8 +18,8 @@ defineProps<{
     :aria-label="label"
     :class="cn('nav-item', active && 'is-active', collapsed && 'justify-center')"
   >
+    <span v-if="active" class="nav-active-bar" aria-hidden="true" />
     <component :is="icon" aria-hidden="true" />
     <span v-if="!collapsed" class="truncate">{{ label }}</span>
-    <span v-if="active && !collapsed" class="nav-active-dot" />
   </RouterLink>
 </template>

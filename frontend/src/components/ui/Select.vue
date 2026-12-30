@@ -14,7 +14,7 @@ const attrs = useAttrs();
 
 const classes = computed(() =>
   cn(
-    "h-10 w-full rounded-xl border border-input bg-background px-3 text-sm appearance-none bg-no-repeat bg-[length:14px_14px] bg-[position:right_12px_center] hover:border-muted-foreground/30 transition-colors duration-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50",
+    "h-10 w-full rounded-lg border border-input bg-background pl-3 pr-9 text-sm appearance-none bg-no-repeat bg-[length:14px_14px] bg-[position:right_12px_center] hover:border-muted-foreground/40 transition-colors duration-normal focus-visible:outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:opacity-50",
     props.class
   )
 );

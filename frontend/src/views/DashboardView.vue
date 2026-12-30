@@ -76,19 +76,19 @@ const metricList = computed(() => {
         label: "需要关注客户",
         value: workspace.customerOverview.highRiskCount,
         hint: "高风险或需要负责人介入",
-        tone: "danger" as const,
+        tone: "warn" as const,
       },
       {
         label: "可能续费客户",
         value: workspace.customerOverview.renewalCount,
         hint: "处于续费窗口或已有意向",
-        tone: "warn" as const,
+        tone: "ok" as const,
       },
       {
         label: "逾期未处理任务",
         value: workspace.taskOverview.overdueOpenCount,
         hint: "已超过截止日期仍未完成",
-        tone: "slate" as const,
+        tone: "danger" as const,
       },
     ];
   }
@@ -207,7 +207,9 @@ const empty = computed(
         <p class="workspace-sub">
           {{
             empty
-              ? "当前空间暂无业务数据，完成以下初始配置即可投入使用。"
+              ? setup
+                ? "当前空间暂无业务数据，完成以下初始配置即可投入使用。"
+                : "当前空间暂无业务数据，可先建立客户档案或安排任务。"
               : greeting +
                 "，" +
                 auth.user?.name +

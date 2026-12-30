@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useDebounceFn } from "@vueuse/core";
@@ -41,7 +41,9 @@ type FilterKey = "today" | "week" | "overdue" | "all" | "done";
 
 const initialFilter = route.query.filter;
 const filter = ref<FilterKey>(
-  initialFilter === "overdue" || initialFilter === "all" || initialFilter === "done" ? initialFilter : "today"
+  initialFilter === "week" || initialFilter === "overdue" || initialFilter === "all" || initialFilter === "done"
+    ? initialFilter
+    : "today"
 );
 const search = ref("");
 const customerFilter = ref("all");
@@ -486,8 +488,8 @@ function gotoCustomer(id: string) {
   <div class="space-y-6">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 class="text-2xl font-light tracking-tight">任务中心</h1>
-        <p class="mt-1 text-xs text-muted-foreground">按优先级和截止时间组织今日动作</p>
+        <h1 class="workspace-heading">任务中心</h1>
+        <p class="workspace-sub">按优先级和截止时间组织今日动作</p>
       </div>
       <Button variant="brand" @click="openNewTask">
         <Plus class="h-4 w-4" aria-hidden="true" />
@@ -511,7 +513,15 @@ function gotoCustomer(id: string) {
         @click="filter = f.key"
       >
         {{ f.label }}
-        <span class="rounded-full bg-muted px-1.5 py-0.5 text-[10px]">{{ filterCount(f) }}</span>
+        <span
+          :class="
+            cn(
+              'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+              filter === f.key ? 'bg-brand/15 text-brand' : 'bg-muted text-muted-foreground'
+            )
+          "
+          >{{ filterCount(f) }}</span
+        >
       </button>
 
       <div

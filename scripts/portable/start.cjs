@@ -16,9 +16,15 @@ const keyFile = path.join(data, "local.key");
 let api;
 const types = {
   ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript",
-  ".css": "text/css",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
   ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
   ".svg": "image/svg+xml",
   ".webmanifest": "application/manifest+json",
   ".woff2": "font/woff2",
@@ -55,21 +61,34 @@ async function setup(req, res) {
     return reply(res, 400, "请检查机构名称和账号。密码至少 8 位，最长 72 字节。");
   if (api) return reply(res, 409, "工作区已创建，请刷新后登录。");
   // Use the same validation, unique owner and database initialization as the server.
-  execFileSync(process.execPath, [path.join(root, "backend", "init-admin.js")], {
-    windowsHide: true,
-    stdio: "ignore",
-    timeout: 20000,
-    env: {
-      ...process.env,
-      INIT_ADMIN_NON_INTERACTIVE: "1",
-      WORKSPACE_CODE: "local-" + crypto.randomBytes(6).toString("hex"),
-      CLINIC_NAME: clinic,
-      INIT_ADMIN_ACCOUNT: account,
-      INIT_ADMIN_NAME: account,
-      BRANCH_NAME: "",
-      INIT_ADMIN_PASSWORD: password,
-    },
-  });
+  try {
+    execFileSync(process.execPath, [path.join(root, "backend", "init-admin.js")], {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+      maxBuffer: 64 * 1024,
+      timeout: 20000,
+      env: {
+        ...process.env,
+        INIT_ADMIN_NON_INTERACTIVE: "1",
+        WORKSPACE_CODE: "local-" + crypto.randomBytes(6).toString("hex"),
+        CLINIC_NAME: clinic,
+        INIT_ADMIN_ACCOUNT: account,
+        INIT_ADMIN_NAME: account,
+        BRANCH_NAME: "",
+        INIT_ADMIN_PASSWORD: password,
+      },
+    });
+  } catch (err) {
+    const detail =
+      String(err?.stderr || "")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .pop() || "";
+    const safeDetail = detail && detail.length <= 160 && !/[\\/]/.test(detail) ? detail : "";
+    return reply(res, 400, safeDetail || "初始化失败，请检查机构名称、账号格式和密码要求后重试。");
+  }
   api = await require("../../backend/server").initialize();
   reply(res, 200, "已创建");
 }

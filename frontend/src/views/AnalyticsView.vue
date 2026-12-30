@@ -59,27 +59,29 @@ function permLabelsForRole(role: Role): string[] {
 <template>
   <div class="space-y-6">
     <div>
-      <h1 class="text-2xl font-light tracking-tight">经营分析</h1>
-      <p class="mt-1 text-xs text-muted-foreground">门店客户结构、阶段推进与团队执行概览</p>
+      <h1 class="workspace-heading">经营分析</h1>
+      <p class="workspace-sub">门店客户结构、阶段推进与团队执行概览</p>
     </div>
 
     <div class="metrics-grid">
-      <MetricCard label="经营客户规模" :value="metrics.count" tone="brand" hint="当前纳入分析的客户数" />
+      <MetricCard label="经营客户规模" :value="metrics.count" unit="位" tone="brand" hint="当前纳入分析的客户数" />
       <MetricCard
         label="有续费意向"
         :value="workspace.customerOverview.interestedCount ?? 0"
-        tone="brand"
+        unit="位"
+        tone="ok"
         hint="意向为有意向或高意向的客户数"
       />
       <MetricCard
         label="风险客户比例"
         :value="metrics.count ? metrics.highRiskPct + '%' : '—'"
-        tone="danger"
+        :tone="metrics.count ? 'danger' : 'slate'"
         hint="风险等级较高的客户占比"
       />
       <MetricCard
         label="续费意向待评估"
         :value="workspace.customerOverview.unassessedCount ?? 0"
+        unit="位"
         tone="warn"
         hint="尚未记录续费意向的客户数"
       />

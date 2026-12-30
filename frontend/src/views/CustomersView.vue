@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, ref, reactive, watch, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useDebounceFn } from "@vueuse/core";
@@ -271,7 +271,7 @@ onMounted(() => {
   <div class="space-y-6">
     <div class="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 class="text-2xl font-light tracking-tight">客户管理</h1>
+        <h1 class="workspace-heading">客户管理</h1>
         <p class="mt-1 text-sm text-muted-foreground leading-relaxed">维护客户档案、阶段、风险与跟进节奏</p>
       </div>
       <Button v-if="canManageCustomers" variant="brand" @click="openNew">
@@ -406,77 +406,99 @@ onMounted(() => {
       </div>
     </Card>
 
-    <Sheet v-model:open="drawerOpen" title="新建客户" description="填写客户基本信息">
-      <div class="space-y-4">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <Sheet v-model:open="drawerOpen" title="新建客户" description="填写客户基本信息与首次服务安排">
+      <div class="space-y-5">
+        <section class="space-y-3">
+          <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">基本信息</h4>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="space-y-1.5">
+              <Label for="new-customer-name">姓名 <span class="text-danger">*</span></Label>
+              <Input id="new-customer-name" v-model="form.name" placeholder="客户姓名" required />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="new-customer-phone">电话</Label>
+              <Input id="new-customer-phone" v-model="form.phone" placeholder="手机号" />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="new-customer-gender">性别</Label>
+              <Select
+                id="new-customer-gender"
+                v-model="form.gender"
+                placeholder="请选择"
+                :options="[
+                  { value: '女', label: '女' },
+                  { value: '男', label: '男' },
+                ]"
+              />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="new-customer-age">年龄</Label>
+              <Input id="new-customer-age" v-model="form.age" type="number" placeholder="年龄" />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="new-customer-source">来源</Label>
+              <Input id="new-customer-source" v-model="form.source" placeholder="来源渠道" />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="new-customer-tags">标签</Label>
+              <Input id="new-customer-tags" v-model="form.tags" placeholder="如：肩颈,白领,久坐" />
+            </div>
+          </div>
+        </section>
+
+        <section class="space-y-3 border-t border-border/70 pt-4">
+          <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">负责分工与安排</h4>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div class="space-y-1.5">
+              <Label for="new-customer-stage">阶段</Label>
+              <Select
+                id="new-customer-stage"
+                v-model="form.stage"
+                :options="stageOptions.map((s) => ({ value: s, label: s }))"
+              />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="new-customer-status">状态</Label>
+              <Select
+                id="new-customer-status"
+                v-model="form.status"
+                :options="statusOptions.map((s) => ({ value: s, label: s }))"
+              />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="new-customer-ops">负责运营</Label>
+              <Select id="new-customer-ops" v-model="form.operationsOwnerId" :options="operationsOptions" />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="new-customer-therapist">负责治疗师</Label>
+              <Select id="new-customer-therapist" v-model="form.therapistId" :options="therapistOptions" />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="new-customer-followup">下次跟进</Label>
+              <Input id="new-customer-followup" v-model="form.nextFollowupDate" type="date" />
+            </div>
+            <div class="space-y-1.5">
+              <Label for="new-customer-treatment">下次复诊/治疗</Label>
+              <Input id="new-customer-treatment" v-model="form.nextTreatmentDate" type="date" />
+            </div>
+          </div>
+        </section>
+
+        <section class="space-y-3 border-t border-border/70 pt-4">
+          <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">康复需求</h4>
           <div class="space-y-1.5">
-            <Label>姓名</Label>
-            <Input v-model="form.name" placeholder="客户姓名" />
+            <Label for="new-customer-issue">主诉/主要问题</Label>
+            <Textarea id="new-customer-issue" v-model="form.issue" placeholder="客户这次主要想解决什么问题" />
           </div>
           <div class="space-y-1.5">
-            <Label>电话</Label>
-            <Input v-model="form.phone" placeholder="手机号" />
+            <Label for="new-customer-goal">康复目标</Label>
+            <Textarea id="new-customer-goal" v-model="form.goal" placeholder="客户期望达到的康复目标" />
           </div>
-          <div class="space-y-1.5">
-            <Label>性别</Label>
-            <Select
-              v-model="form.gender"
-              placeholder="请选择"
-              :options="[
-                { value: '女', label: '女' },
-                { value: '男', label: '男' },
-              ]"
-            />
-          </div>
-          <div class="space-y-1.5">
-            <Label>年龄</Label>
-            <Input v-model="form.age" type="number" placeholder="年龄" />
-          </div>
-          <div class="space-y-1.5">
-            <Label>来源</Label>
-            <Input v-model="form.source" placeholder="来源渠道" />
-          </div>
-          <div class="space-y-1.5">
-            <Label>阶段</Label>
-            <Select v-model="form.stage" :options="stageOptions.map((s) => ({ value: s, label: s }))" />
-          </div>
-          <div class="space-y-1.5">
-            <Label>状态</Label>
-            <Select v-model="form.status" :options="statusOptions.map((s) => ({ value: s, label: s }))" />
-          </div>
-          <div class="space-y-1.5">
-            <Label>负责运营</Label>
-            <Select v-model="form.operationsOwnerId" :options="operationsOptions" />
-          </div>
-          <div class="space-y-1.5">
-            <Label>负责治疗师</Label>
-            <Select v-model="form.therapistId" :options="therapistOptions" />
-          </div>
-          <div class="space-y-1.5">
-            <Label>下次跟进</Label>
-            <Input v-model="form.nextFollowupDate" type="date" />
-          </div>
-          <div class="space-y-1.5">
-            <Label>下次复诊/治疗</Label>
-            <Input v-model="form.nextTreatmentDate" type="date" />
-          </div>
-        </div>
-        <div class="space-y-1.5">
-          <Label>主诉/主要问题</Label>
-          <Textarea v-model="form.issue" placeholder="客户这次主要想解决什么问题" />
-        </div>
-        <div class="space-y-1.5">
-          <Label>康复目标</Label>
-          <Textarea v-model="form.goal" placeholder="客户期望达到的康复目标" />
-        </div>
-        <div class="space-y-1.5">
-          <Label>标签</Label>
-          <Input v-model="form.tags" placeholder="用逗号或空格分隔，如：肩颈,白领,久坐" />
-        </div>
+        </section>
       </div>
       <template #footer>
         <div class="flex justify-end gap-2">
-          <Button variant="ghost" @click="drawerOpen = false">取消</Button>
+          <Button variant="outline" @click="drawerOpen = false">取消</Button>
           <Button variant="brand" @click="submitNew">创建客户</Button>
         </div>
       </template>

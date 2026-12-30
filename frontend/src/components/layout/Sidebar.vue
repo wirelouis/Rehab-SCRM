@@ -3,7 +3,7 @@ import * as authApi from "@/api/auth";
 import { computed, ref } from "vue";
 import { useRouter, useRoute } from "vue-router";
 import { useMediaQuery } from "@vueuse/core";
-import { LayoutDashboard, Users, CheckSquare, BarChart3, UserCog, Settings, LogOut, Sun, X } from "lucide-vue-next";
+import { LayoutDashboard, Users, CheckSquare, BarChart3, UserCog, Settings, LogOut, X } from "lucide-vue-next";
 import { useUIStore } from "@/stores/ui";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -94,12 +94,12 @@ async function logout() {
     <button class="menu-toggle absolute right-2 top-3" aria-label="关闭侧边栏" @click="ui.closeMobileSidebar()">
       <X :size="16" />
     </button>
-    <div v-if="!collapsed" class="org-mark">
-      {{ workspace.meta.clinicName || "Rehab SCRM"
-      }}<small v-if="workspace.meta.branchName" class="block text-xs mt-2 font-normal">{{
-        workspace.meta.branchName
-      }}</small>
+    <div v-if="!collapsed" class="sidebar-org">
+      <div class="sidebar-org-eyebrow">当前工作区</div>
+      <div class="sidebar-org-name">{{ workspace.meta.clinicName || "Rehab SCRM" }}</div>
+      <div v-if="workspace.meta.branchName" class="sidebar-org-branch">{{ workspace.meta.branchName }}</div>
     </div>
+    <div v-if="!collapsed" class="sidebar-nav-label">核心功能</div>
     <nav class="nav-list" aria-label="功能菜单">
       <SidebarItem
         v-for="item in navItems"
@@ -115,12 +115,11 @@ async function logout() {
     <div class="sidebar-footer">
       <button
         class="sidebar-action"
-        aria-label="切换主题"
-        @click="ui.setThemeMode(ui.resolvedTheme === 'dark' ? 'light' : 'dark')"
+        :title="collapsed ? '退出登录' : undefined"
+        aria-label="退出登录"
+        :disabled="signingOut"
+        @click="logout"
       >
-        <Sun /><span>切换主题</span>
-      </button>
-      <button class="sidebar-action" aria-label="退出登录" :disabled="signingOut" @click="logout">
         <LogOut /><span>{{ signingOut ? "退出中…" : "退出登录" }}</span>
       </button>
     </div>

@@ -200,7 +200,7 @@ GitHub Actions 应通过：
 
 本地调试仅用于开发人员排查问题，不作为正式部署方式。
 
-- [ ] Node.js 为 20 或更高版本。
+- [ ] Node.js 为 22 或更高版本（推荐与 `.nvmrc` 一致的 Node.js 24）。
 - [ ] 根目录、`backend`、`frontend` 依赖已安装。
 - [ ] 后端已通过 `node init-admin.js` 创建本地管理员。
 - [ ] 后端 `npm run dev` 可启动到 `http://127.0.0.1:3030`。

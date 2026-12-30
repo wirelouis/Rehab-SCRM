@@ -1112,19 +1112,31 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   }
 
   function toggleRolePermission(role: Role, permissionId: string) {
-    const list = data.value.permissions[role] || [];
-    const index = list.indexOf(permissionId);
-    if (index >= 0) list.splice(index, 1);
-    else list.push(permissionId);
-    data.value.permissions[role] = [...list];
+    const prevList = [...(data.value.permissions[role] || [])];
+    const prevOnboarding = { ...data.value.onboarding };
+    const nextList = [...prevList];
+    const index = nextList.indexOf(permissionId);
+    if (index >= 0) nextList.splice(index, 1);
+    else nextList.push(permissionId);
+    data.value.permissions[role] = nextList;
     clearPermissionReview();
-    void savePermissionsToBackend();
+    return savePermissionsToBackend().catch((err) => {
+      data.value.permissions[role] = prevList;
+      data.value.onboarding = prevOnboarding;
+      throw err;
+    });
   }
 
   function resetRolePermissions(role: Role) {
+    const prevList = [...(data.value.permissions[role] || [])];
+    const prevOnboarding = { ...data.value.onboarding };
     data.value.permissions[role] = [...defaultRolePermissions[role]];
     clearPermissionReview();
-    void savePermissionsToBackend();
+    return savePermissionsToBackend().catch((err) => {
+      data.value.permissions[role] = prevList;
+      data.value.onboarding = prevOnboarding;
+      throw err;
+    });
   }
 
   function roleHasPermission(role: Role, permissionId: string) {
@@ -1134,7 +1146,9 @@ export const useWorkspaceStore = defineStore("workspace", () => {
   // --- AI
   function markAiChecked() {
     data.value.ai.lastCheckedAt = now();
-    void saveAiToBackend();
+    void saveAiToBackend().catch(() => {
+      /* ignore background timestamp sync failure */
+    });
   }
 
   async function saveMetaToBackend() {

@@ -13,13 +13,13 @@ export default defineConfig({
       registerType: "autoUpdate",
       // 开发期不自动注册 SW，避免热更新时的缓存奇景
       devOptions: { enabled: false },
-      includeAssets: ["brand-logo.png"],
+      includeAssets: ["brand-logo.svg", "brand-logo.png"],
       manifest: {
         name: "Rehab-SCRM",
         short_name: "Rehab-SCRM",
         description: "面向康复治疗诊所的多角色 SCRM 协同台",
-        theme_color: "#0f172a",
-        background_color: "#ffffff",
+        theme_color: "#2B5B84",
+        background_color: "#f4f6f9",
         display: "standalone",
         start_url: "/",
         scope: "/",
@@ -27,15 +27,15 @@ export default defineConfig({
         icons: [
           {
             src: "/brand-logo.png",
-            sizes: "192x192",
+            sizes: "512x512",
             type: "image/png",
             purpose: "any maskable",
           },
           {
-            src: "/brand-logo.png",
-            sizes: "512x512",
-            type: "image/png",
-            purpose: "any maskable",
+            src: "/brand-logo.svg",
+            sizes: "any",
+            type: "image/svg+xml",
+            purpose: "any",
           },
         ],
       },

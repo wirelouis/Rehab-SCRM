@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import {
@@ -82,21 +82,47 @@ const permissionReviewText = computed(() => {
   return "还没有完成角色权限确认。";
 });
 const showPermissionGuideConfirm = computed(() => route.query.guide === "1");
+const showPermissionReviewBar = computed(
+  () => showPermissionGuideConfirm.value || (canManagePermissions.value && !permissionReviewed.value)
+);
 
-function toggle(permId: string) {
-  if (!canManagePermissions.value) return;
-  workspace.toggleRolePermission(selectedRole.value, permId);
+function severityLabel(severity: string) {
+  if (severity === "critical") return "严重";
+  if (severity === "warning") return "注意";
+  if (severity === "info") return "提示";
+  return severity;
 }
-function resetRole() {
-  workspace.resetRolePermissions(selectedRole.value);
-  ui.flash(`已恢复${roleMeta[selectedRole.value].label}默认权限`, "success");
+
+function auditResultLabel(result: string) {
+  if (result === "success") return "成功";
+  if (result === "warning") return "警告";
+  if (result === "failure" || result === "error" || result === "denied") return "失败";
+  return result || "成功";
+}
+
+async function toggle(permId: string) {
+  if (!canManagePermissions.value) return;
+  try {
+    await workspace.toggleRolePermission(selectedRole.value, permId);
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "权限保存失败，已恢复原状态", "danger");
+  }
+}
+async function resetRole() {
+  if (!canManagePermissions.value) return;
+  try {
+    await workspace.resetRolePermissions(selectedRole.value);
+    ui.flash(`已恢复${roleMeta[selectedRole.value].label}默认权限`, "success");
+  } catch (err) {
+    ui.flash(err instanceof Error ? err.message : "恢复默认权限失败，已回滚", "danger");
+  }
 }
 async function confirmPermissions() {
   if (!canManagePermissions.value) return;
   permissionConfirming.value = true;
   try {
     const savedRemote = await workspace.confirmPermissionsReviewed();
-    ui.flash(savedRemote ? "角色权限已确认" : "已在本地记录权限确认，连接备份服务后请再保存", "success");
+    ui.flash(savedRemote ? "角色权限已确认" : "已在本地记录权限确认，连接服务后请再保存", "success");
   } catch (err) {
     ui.flash(err instanceof Error ? err.message : "权限确认失败", "danger");
   } finally {
@@ -359,8 +385,8 @@ function resetData() {
 <template>
   <div class="space-y-6">
     <div>
-      <h1 class="text-2xl font-light tracking-tight">系统设置</h1>
-      <p class="mt-1 text-xs text-muted-foreground">{{ settingsSubtitle }}</p>
+      <h1 class="workspace-heading">系统设置</h1>
+      <p class="workspace-sub">{{ settingsSubtitle }}</p>
     </div>
 
     <!-- 角色权限 -->
@@ -396,34 +422,54 @@ function resetData() {
         </button>
       </div>
 
-      <div class="mt-4 rounded-xl border border-border bg-muted/20 p-4">
-        <div class="mb-3 flex items-center justify-between">
+      <div class="mt-4 rounded-xl border border-border bg-muted/30 p-4">
+        <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div class="text-sm">
-            <span class="font-medium">{{ roleMeta[selectedRole].label }}</span>
-            <span class="ml-2 text-xs text-muted-foreground">已启用 {{ enabledCount }} 项</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-semibold">{{ roleMeta[selectedRole].label }}</span>
+              <span class="text-xs text-muted-foreground tabular-nums">
+                {{
+                  selectedRole === "owner"
+                    ? `基础配置项 ${enabledCount} 项（系统内置全权）`
+                    : `已启用 ${enabledCount} 项`
+                }}
+              </span>
+            </div>
             <p class="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">
               {{ roleDescriptions[selectedRole].summary }}{{ roleDescriptions[selectedRole].scope }}
             </p>
+            <p
+              v-if="selectedRole === 'owner'"
+              class="mt-2 inline-flex items-center gap-1.5 rounded-md border border-brand/20 bg-brand-soft px-2.5 py-1 text-[11px] font-medium text-brand"
+            >
+              老板/管理员默认拥有全部业务与系统操作权限；下列勾选仅记录该角色的基线权限项。
+            </p>
           </div>
-          <Button variant="ghost" size="sm" :disabled="!canManagePermissions" @click="resetRole">
+          <Button variant="outline" size="sm" :disabled="!canManagePermissions" @click="resetRole">
             <RotateCcw class="h-3.5 w-3.5" /> 恢复默认
           </Button>
         </div>
         <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <div v-for="group in permissionCatalog" :key="group.id" class="rounded-lg border border-border bg-card p-3">
-            <div class="mb-2 flex items-center justify-between">
-              <span class="text-xs font-medium">{{ group.label }}</span>
-              <span class="text-[11px] text-muted-foreground">
+          <div
+            v-for="group in permissionCatalog"
+            :key="group.id"
+            class="rounded-xl border border-border bg-card p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+          >
+            <div class="mb-2.5 flex items-center justify-between border-b border-border/60 pb-2">
+              <span class="text-xs font-semibold text-foreground">{{ group.label }}</span>
+              <span
+                class="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground tabular-nums"
+              >
                 {{ group.items.filter((i) => workspace.roleHasPermission(selectedRole, i.id)).length }}/{{
                   group.items.length
                 }}
               </span>
             </div>
-            <div class="space-y-2">
+            <div class="space-y-2.5">
               <label
                 v-for="item in group.items"
                 :key="item.id"
-                :class="cn('flex items-center gap-2 text-xs', !canManagePermissions && 'opacity-70')"
+                :class="cn('flex items-center gap-2.5 text-xs', canManagePermissions ? 'cursor-pointer' : 'opacity-70')"
               >
                 <Checkbox
                   :model-value="workspace.roleHasPermission(selectedRole, item.id)"
@@ -437,7 +483,7 @@ function resetData() {
         </div>
       </div>
 
-      <div v-if="showPermissionGuideConfirm" class="mt-4 rounded-xl border border-border bg-background p-4">
+      <div v-if="showPermissionReviewBar" class="mt-4 rounded-xl border border-brand/20 bg-brand-soft/40 p-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="flex gap-3">
             <div
@@ -840,7 +886,7 @@ function resetData() {
                   :tone="item.severity === 'critical' ? 'danger' : item.severity === 'warning' ? 'warn' : 'info'"
                   class="shrink-0 px-2 py-0.5 text-[10px]"
                 >
-                  {{ item.severity }}
+                  {{ severityLabel(item.severity) }}
                 </Pill>
                 <span class="leading-relaxed">{{ item.message }}</span>
               </div>
@@ -864,8 +910,8 @@ function resetData() {
           </div>
 
           <div class="mt-3 grid gap-2 lg:grid-cols-[1fr_1fr_120px_100px_150px_150px_auto]">
-            <Input v-model="auditFilters.action" placeholder="action" class="h-9 rounded-lg text-xs" />
-            <Input v-model="auditFilters.userId" placeholder="userId" class="h-9 rounded-lg text-xs" />
+            <Input v-model="auditFilters.action" placeholder="筛选操作类型" class="h-9 rounded-lg text-xs" />
+            <Input v-model="auditFilters.userId" placeholder="筛选操作人 ID" class="h-9 rounded-lg text-xs" />
             <Select v-model="auditFilters.result" :options="auditResultOptions" class="h-9 rounded-lg text-xs" />
             <Select v-model="auditPageSize" :options="auditPageSizeOptions" class="h-9 rounded-lg text-xs" />
             <Input v-model="auditFilters.from" type="datetime-local" class="h-9 rounded-lg text-xs" />
@@ -899,7 +945,7 @@ function resetData() {
               :tone="result === 'success' ? 'ok' : result === 'warning' ? 'warn' : 'danger'"
               class="px-2 py-0.5 text-[10px]"
             >
-              {{ result }} · {{ count }}
+              {{ auditResultLabel(String(result)) }} · {{ count }}
             </Pill>
           </div>
 
@@ -918,7 +964,7 @@ function resetData() {
                   :tone="item.result === 'success' ? 'ok' : item.result === 'warning' ? 'warn' : 'danger'"
                   class="px-2 py-0.5 text-[10px]"
                 >
-                  {{ item.result || "success" }}
+                  {{ auditResultLabel(item.result || "success") }}
                 </Pill>
               </div>
               <p class="mt-1 break-all text-[11px] text-muted-foreground">

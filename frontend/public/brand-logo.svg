@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="512" height="512" role="img" aria-label="Rehab SCRM">
+  <rect width="32" height="32" rx="8" fill="#2B5B84" />
+  <path
+    d="M7.5 16h4.2l2.4-6 3.8 12 2.4-6h4.2"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-width="2.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

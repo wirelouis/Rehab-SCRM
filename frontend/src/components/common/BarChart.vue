@@ -28,12 +28,12 @@ const chartData = computed<ChartData<"bar">>(() => {
     datasets: [
       {
         data: props.values,
-        backgroundColor: cssColor("--brand", 0.85),
+        backgroundColor: cssColor("--brand", 0.88),
         hoverBackgroundColor: cssColor("--brand"),
-        borderRadius: 6,
-        borderSkipped: false,
-        barPercentage: 0.62,
-        categoryPercentage: 0.7,
+        borderRadius: props.horizontal ? { topRight: 6, bottomRight: 6 } : { topLeft: 6, topRight: 6 },
+        borderSkipped: "start",
+        barPercentage: 0.58,
+        categoryPercentage: 0.68,
       },
     ],
   };
@@ -41,7 +41,7 @@ const chartData = computed<ChartData<"bar">>(() => {
 
 const options = computed<ChartOptions<"bar">>(() => {
   void ui.resolvedTheme;
-  const grid = cssColor("--border", 0.6);
+  const grid = cssColor("--border", 0.7);
   const tick = cssColor("--muted-foreground");
   const unit = props.unit;
   return {
@@ -58,7 +58,8 @@ const options = computed<ChartOptions<"bar">>(() => {
         bodyColor: cssColor("--foreground"),
         borderColor: cssColor("--border"),
         borderWidth: 1,
-        padding: 8,
+        padding: 10,
+        cornerRadius: 8,
         callbacks: {
           label: (item) => ` ${item.formattedValue}${unit}`,
         },
@@ -69,7 +70,11 @@ const options = computed<ChartOptions<"bar">>(() => {
         max: props.horizontal ? props.max : undefined,
         grid: { display: props.horizontal, color: grid },
         border: { display: false },
-        ticks: { color: tick, font: { size: 11 } },
+        ticks: {
+          color: tick,
+          font: { size: 11 },
+          ...(props.horizontal && unit === "%" ? { callback: (value) => `${value}%` } : {}),
+        },
       },
       y: {
         max: props.horizontal ? undefined : props.max,
